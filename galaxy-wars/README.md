@@ -14,9 +14,13 @@ See **[SPEC.md](SPEC.md)** for the full game and technical design.
 
 ```bash
 cd galaxy-wars
-npm install
-npm run dev          # server on :8787 + Vite on :5173 (proxied)
+./run.sh             # checks Node, installs deps, starts server + client, opens the browser
+./run.sh prod        # production build served on :8787
+./run.sh test        # tests + typecheck
 ```
+
+`./run.sh` is the same as `npm install && npm run dev`, plus checks: Node version (it offers to install
+Node through Homebrew), port conflicts, and it prints the phone URL for your Wi-Fi.
 
 Open http://localhost:5173 in two browser windows. Enlist one pilot per faction and fight in **The Rift**.
 
