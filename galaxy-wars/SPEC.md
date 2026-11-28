@@ -213,13 +213,16 @@ not exclusive power.
 
 ## 10. Roadmap
 
+The detailed, prioritized backlog lives in **[ROADMAP.md](ROADMAP.md)**. Summary:
+
 | Version | Scope |
 |---|---|
 | **v0.1 MVP (this build)** | Accounts, 4 sectors, 5 NPC types, PvE + PvP, lasers, ammo, rockets, boost, shields, shop, hangar, bonus boxes, chat, leaderboard, persistence, Capacitor config |
-| v0.2 | Drones (orbiting helpers), more ship tiers, ore mining and refining, daily missions, sound and music |
-| v0.3 | Clans with clan chat, faction-wide sector events, galaxy-gate style instanced waves, push notifications |
-| v0.4 | IAP (RevenueCat), cosmetics, battle pass, store release |
-| v1.0 | Sharded worlds, Postgres, anti-cheat telemetry, analytics (GA4/Firebase) |
+| v0.2 | Feel & first hour: sound, one-tap combat, tutorial, daily missions, aether economy fix |
+| v0.3 | Progression depth: drones, more ships/items, upgrade levels, ore crafting, more sectors, quests |
+| v0.4 | Social & conflict: clans, groups, faction war, world-boss events, Rift Gates |
+| v0.5 | Launch readiness: hosting, Apple/Google sign-in, push, IAP, analytics, store builds |
+| v1.0 | Live game: seasons/battle pass, sharding, anti-cheat, admin tools, localization |
 
 ## 11. Out of scope for the MVP
 
