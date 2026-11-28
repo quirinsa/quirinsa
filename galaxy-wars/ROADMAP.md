@@ -14,6 +14,7 @@ mechanics we implement in our own way. We don't copy content, names or art from 
 |---|---|---|
 | **v0.1** ✅ | MVP | Accounts, 4 sectors, PvE/PvP, lasers/ammo/rockets/boost, shop, hangar, chat, leaderboard |
 | **v0.2** ✅ | Feel & first hour | Sound, one-tap combat, tutorial, daily missions, aether economy fix |
+| **v0.2.5** | Combat feel & arsenal | Visible weapons, rockets that fly and can be dodged, weapon classes with range falloff, module slots, bigger shop, ship progression |
 | **v0.3** | Progression depth | Drones, more ships/items, upgrade levels, crafting from ore, extra sectors, quest chains |
 | **v0.4** | Social & conflict | Clans, groups, faction war, world-boss events, Rift Gates (instanced waves) |
 | **v0.5** | Launch readiness | Hosting, Apple/Google sign-in, push, IAP, analytics, store builds |
@@ -57,6 +58,58 @@ mechanics we implement in our own way. We don't copy content, names or art from 
 - [x] **EC-1** Rebalance aether: Phantom currently costs ~1,000+ kills. Target ~1–2 weeks of casual play
 - [x] **EC-2** Rare elite NPC variants (gold glow, ×5 rewards, 2% spawn) for unpredictable rewards
 - [x] **EC-3** Economy telemetry: track credits/aether earned and spent per hour to tune drop rates
+
+---
+
+## v0.2.5 — Combat feel & arsenal (P0)
+
+Playtest feedback on the demo build: combat is hard to read, the arsenal is thin and the shop is bare-bones.
+Weapon classes borrow the *idea* of range bands and counters from classic space games. Names, numbers and art
+stay our own.
+
+### Combat feel & controls
+- [ ] **CB-1** Lasers must actually show: a visible beam from ship to target (color per ammo type), muzzle flash, impact sparks and a shield-hit ripple
+- [ ] **CB-2** Rockets are real projectiles: they fly with a trail, take travel time, and explode on impact with a visible blast and sound (no instant hit)
+- [ ] **CB-3** Rockets can be evaded: finite speed, turn rate and fuel. A fast ship (boost) can outrun them, and they fizzle out or lose lock at max range. Add a countermeasure (flares/decoy, see DF-3)
+- [ ] **CB-4** Dedicated **Fire Rocket** button, easy to find (also check discoverability in the current HUD). Keep the desktop hotkey
+- [ ] **CB-5** Tapping an enemy only **selects** it and opens the target panel (hull, shield, level, weapons, threat). Combat starts only with the Attack button. Keep "tap to attack" as an opt-in setting (revisit UX-2)
+- [ ] **CB-6** Target inspect panel: ship type, hull/shield, faction, level, rough DPS, and "can I win this?" hint, with no side effects
+
+### Weapon classes & range falloff
+- [ ] **WP-1** **Range model**: every weapon has an optimal range and a falloff band. Damage drops linearly beyond optimal and reaches zero at max range. Show the bands as rings when a weapon is selected
+- [ ] **WP-2** **Gatling cannon** (visible tracer bullets, spin-up, high DPS, short range, strong vs hull, hungry for ammo, weak vs fast targets)
+- [ ] **WP-3** **Weapon roster** with clear pros and cons:
+  - Pulse laser: balanced, hitscan, good all-round
+  - Beam laser: sustained beam, strong vs shields, tracks well, needs steady aim
+  - Gatling / autocannon: close-range hull shredder
+  - Railgun: long range, slow reload, huge single hit, can miss fast targets
+  - Plasma cannon: short range, big burst, projectile with travel time
+  - Flak / point-defense: shoots down rockets and drones, low damage vs ships
+  - Missile launchers: light (fast, small), heavy (slow, big), torpedo (very slow, huge, hurts big ships), cluster (area damage)
+- [ ] **WP-4** Damage types (energy / kinetic / explosive) with shield and hull multipliers, e.g. energy strong vs shields, kinetic strong vs hull. Surface the matchup in item stats
+- [ ] **WP-5** Tracking vs speed: slow, big weapons hit less often on fast, close, crossing targets, so piloting matters
+- [ ] **WP-6** Weapon-specific ammo (gatling rounds, rail slugs, missile types) on top of the x1/x2/x3 laser ammo. Revisit PR-5
+- [ ] **WP-7** Optional: heat or capacitor so sustained fire has a cost, and swapping weapons is a real choice
+- [ ] **WP-8** Balance sheet in SPEC.md (DPS by range, counters, time-to-kill) and server tests for falloff and tracking
+
+### Slots, modules & defense
+- [ ] **SH-1** **Slot system**: weapon, defense and utility slots per ship. Only a limited number of modules can be installed, so loadouts are a decision
+- [ ] **SH-2** Active modules have **cooldowns** and a module bar with radial cooldown timers. Passive modules are always on
+- [ ] **DF-1** **Shield options**: permanent shield generators (tiers), a *temporary shield* module (absorbs X damage for N seconds, long cooldown), and a costly single-use shield cell that runs once when activated
+- [ ] **DF-2** **Cloaking device**: limited duration, breaks on firing, cooldown, credit cost per use. Counter: scanner range or a reveal pulse
+- [ ] **DF-3** Utility modules: decoy/flares vs rockets, point-defense, afterburner, repair pulse, EMP burst, target jammer (shortens enemy lock range), warp scrambler (blocks jumping), tractor beam (bigger loot pickup range), scanner, overdrive, jump drive (overlaps PR-4)
+- [ ] **DF-4** Consumables with stack limits and a quick-use bar: repair kits, shield cells, rocket packs, mines, smart bombs, EMP charges (overlaps PR-5)
+
+### Ships, shop & progression
+- [ ] **ST-1** **Shop overhaul**: categories (weapons, ordnance, defense, modules, consumables, ships, cosmetics), tiers (Mk I to Mk V) and rarity. Many more items than now
+- [ ] **ST-2** Shop UX: compare with equipped item, stat tooltips (damage, range, falloff, cooldown, counters), "can't equip: why" reasons, filters and sorting
+- [ ] **ST-3** Loadout presets (e.g. PvE / PvP / mining) that can be swapped in the hangar. Swapping away from a safe zone has a cooldown
+- [ ] **SH-3** **Ship progression**: expand to 8 to 10 ships in roles (interceptor, gunship, tank, support/repair, stealth recon, bomber, carrier). Each ship has its own slot layout, strengths and weak spots (extends PR-3)
+- [ ] **SH-4** Ship mastery: ships gain XP from use and unlock perks (e.g. +range, extra module slot at high mastery). Gives a reason to stay in a ship
+- [ ] **SH-5** Ship upgrade path: visual changes per tier, optional refit/upgrade levels (ties into PR-6 and PR-12)
+- [ ] **PG-1** Unlock gating: level, rank and faction reputation gates for ships, weapons and modules (builds on PR-8, PR-9)
+- [ ] **PG-2** Weapon and module drops from elites and bosses, plus blueprints and crafting (ties into PR-7 and PR-12)
+- [ ] **PG-3** PvE enemies that use the new weapons (gatling swarmers, missile boats, cloakers) so players have to pick counters
 
 ---
 
