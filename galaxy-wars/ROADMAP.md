@@ -13,7 +13,7 @@ mechanics we implement in our own way. We don't copy content, names or art from 
 | Version | Theme | Headline features |
 |---|---|---|
 | **v0.1** ✅ | MVP | Accounts, 4 sectors, PvE/PvP, lasers/ammo/rockets/boost, shop, hangar, chat, leaderboard |
-| **v0.2** | Feel & first hour | Sound, one-tap combat, tutorial, daily missions, aether economy fix |
+| **v0.2** ✅ | Feel & first hour | Sound, one-tap combat, tutorial, daily missions, aether economy fix |
 | **v0.3** | Progression depth | Drones, more ships/items, upgrade levels, crafting from ore, extra sectors, quest chains |
 | **v0.4** | Social & conflict | Clans, groups, faction war, world-boss events, Rift Gates (instanced waves) |
 | **v0.5** | Launch readiness | Hosting, Apple/Google sign-in, push, IAP, analytics, store builds |
@@ -24,39 +24,39 @@ mechanics we implement in our own way. We don't copy content, names or art from 
 ## v0.2 — Feel & first hour (P0)
 
 ### Audio & juice
-- [ ] **FX-1** Sound effects: lasers per ammo type, hits, shield hits, rockets, explosions, pickups, UI taps, level-up
-- [ ] **FX-2** Music: calm home-sector track, combat layer that fades in, Rift/boss track
-- [ ] **FX-3** Critical hits (10% chance, ×1.5, big colored numbers)
-- [ ] **FX-4** Visible loot: credits/aether particles fly into your ship on a kill
-- [ ] **FX-5** Kill streaks ("Double / Triple / Rampage") with a small reward bonus
-- [ ] **FX-6** Level-up fanfare and full-screen flash; rank-up banner
+- [x] **FX-1** Sound effects: lasers per ammo type, hits, shield hits, rockets, explosions, pickups, UI taps, level-up
+- [x] **FX-2** Music: calm home-sector track, combat layer that fades in, Rift/boss track
+- [x] **FX-3** Critical hits (10% chance, ×1.5, big colored numbers)
+- [x] **FX-4** Visible loot: credits/aether particles fly into your ship on a kill
+- [x] **FX-5** Kill streaks ("Double / Triple / Rampage") with a small reward bonus
+- [x] **FX-6** Level-up fanfare and full-screen flash; rank-up banner
 
 ### One-tap combat & clarity
-- [ ] **UX-1** Auto-target button (nearest hostile) + "next target" button
-- [ ] **UX-2** A single tap on an enemy locks *and* attacks (setting to keep the old two-step mode)
-- [ ] **UX-3** Laser-range ring around your ship while a target is locked; "Out of range" hint
-- [ ] **UX-4** Threat colors for NPC names relative to your ship (green/yellow/red/skull)
-- [ ] **UX-5** Off-screen indicators: attackers (red), portals (blue), base (faction color)
-- [ ] **UX-6** "Fly to base" / "Fly to portal" quick actions; long-press a portal on the minimap
-- [ ] **UX-7** Death recap: killer, damage taken/dealt, and a tip on what to upgrade
-- [ ] **UX-8** "Next upgrade" hint: pulsing shop icon when an impactful item is affordable
-- [ ] **UX-9** Control options: virtual joystick mode, left-handed layout, UI scale slider
-- [ ] **UX-10** Landscape login fits on one screen (currently scrolls)
+- [x] **UX-1** Auto-target button (nearest hostile) + "next target" button
+- [x] **UX-2** A single tap on an enemy locks *and* attacks (setting to keep the old two-step mode)
+- [x] **UX-3** Laser-range ring around your ship while a target is locked; "Out of range" hint
+- [x] **UX-4** Threat colors for NPC names relative to your ship (green/yellow/red/skull)
+- [x] **UX-5** Off-screen indicators: attackers (red), portals (blue), base (faction color)
+- [x] **UX-6** "Fly to base" / "Fly to portal" quick actions; long-press a portal on the minimap
+- [x] **UX-7** Death recap: killer, damage taken/dealt, and a tip on what to upgrade
+- [x] **UX-8** "Next upgrade" hint: pulsing shop icon when an impactful item is affordable
+- [x] **UX-9** Control options: virtual joystick mode, left-handed layout, UI scale slider
+- [x] **UX-10** Landscape login fits on one screen (currently scrolls)
 
 ### Onboarding
-- [ ] **ON-1** Guided 2-minute tutorial: fly → collect box → lock → first kill → buy first upgrade
-- [ ] **ON-2** Contextual tips the first time something happens (first portal, first PvP, first death)
-- [ ] **ON-3** Starter safety: new pilots (level 1–3) are immune to PvP in home sectors
+- [x] **ON-1** Guided 2-minute tutorial: fly → collect box → lock → first kill → buy first upgrade
+- [x] **ON-2** Contextual tips the first time something happens (first portal, first PvP, first death)
+- [x] **ON-3** Starter safety: new pilots (level 1–3) are immune to PvP in home sectors
 
 ### Retention basics
-- [ ] **RT-1** Daily missions (3 per day, rerollable once): kill X, collect Y, deal Z damage in the Rift
-- [ ] **RT-2** Login streak with escalating rewards (aether on day 7, a cosmetic on day 28)
-- [ ] **RT-3** Achievements with titles shown next to your name
+- [x] **RT-1** Daily missions (3 per day, rerollable once): kill X, collect Y, deal Z damage in the Rift
+- [x] **RT-2** Login streak with escalating rewards (aether on day 7, a cosmetic on day 28)
+- [x] **RT-3** Achievements with titles shown next to your name
 
 ### Economy
-- [ ] **EC-1** Rebalance aether: Phantom currently costs ~1,000+ kills. Target ~1–2 weeks of casual play
-- [ ] **EC-2** Rare elite NPC variants (gold glow, ×5 rewards, 2% spawn) for unpredictable rewards
-- [ ] **EC-3** Economy telemetry: track credits/aether earned and spent per hour to tune drop rates
+- [x] **EC-1** Rebalance aether: Phantom currently costs ~1,000+ kills. Target ~1–2 weeks of casual play
+- [x] **EC-2** Rare elite NPC variants (gold glow, ×5 rewards, 2% spawn) for unpredictable rewards
+- [x] **EC-3** Economy telemetry: track credits/aether earned and spent per hour to tune drop rates
 
 ---
 

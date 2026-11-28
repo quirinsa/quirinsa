@@ -7,6 +7,15 @@ import {
   BOOST_MULT,
   BOX_PICKUP_RADIUS,
   CHAT_MAX,
+  CRIT_CHANCE,
+  CRIT_MULT,
+  ELITE_CHANCE,
+  ELITE_HP_MULT,
+  ELITE_REWARD_MULT,
+  NEWBIE_PVP_LEVEL,
+  STREAK_WINDOW_MS,
+  titleOf,
+  type DeathRecap,
   EntKind,
   FACTIONS,
   FLAG_ATTACKING,
@@ -51,6 +60,7 @@ import {
   type ServerMsg,
 } from '@gw/shared';
 import type { Db } from '../db';
+import { checkAchievements, claimMission, normalizeProfile, onJoin, reroll, track, type ProgressCtx, type ProgressEvent } from './progress';
 import { isShip, newId, type Box, type BoxType, type Ent, type Npc, type Player, type Ship, type Sink } from './entities';
 
 const DT = 1 / TICK_RATE;
@@ -97,18 +107,26 @@ export class Sector {
 
   spawnNpc(type: string) {
     const def = NPCS[type];
-    const p = this.randomOpenPoint(400);
+    let p = this.randomOpenPoint(400);
+    // in home sectors, aggressive aliens stay far from the station so rookies can learn safely
+    const b = this.def.base;
+    if (def.aggressive && this.def.owner && b) {
+      for (let i = 0; i < 20 && Math.hypot(p.x - b.x, p.y - b.y) < 3200; i++) p = this.randomOpenPoint(400);
+    }
+    const elite = def.id !== 'hydra' && Math.random() < ELITE_CHANCE;
+    const hp = elite ? ELITE_HP_MULT : 1;
     const npc: Npc = {
       kind: EntKind.Npc,
       id: newId(),
       def,
+      elite,
       x: p.x,
       y: p.y,
       angle: rand(0, Math.PI * 2),
-      hull: def.hull,
-      maxHull: def.hull,
-      shield: def.shield,
-      maxShield: def.shield,
+      hull: def.hull * hp,
+      maxHull: def.hull * hp,
+      shield: def.shield * hp,
+      maxShield: def.shield * hp,
       speed: def.speed,
       destX: p.x,
       destY: p.y,
@@ -182,6 +200,7 @@ export class World {
     const saved = this.db.loadPilot(userId);
     if (!saved) return null;
     const profile = saved.profile;
+    normalizeProfile(profile, userId);
     const stats = shipStats(profile.ship, profile.loadout);
     const p: Player = {
       kind: EntKind.Player,
@@ -207,6 +226,11 @@ export class World {
       lastFire: 0,
       lastDamagedAt: 0,
       lastDealtAt: 0,
+      streakTimes: [],
+      recentHits: [],
+      lifeStart: Date.now(),
+      dealtLife: 0,
+      wasSafe: true,
       boostUntil: 0,
       dead: false,
       ammo: 'x1',
@@ -227,6 +251,8 @@ export class World {
     this.place(p, sector, x, y);
     sink.send({ t: 'welcome', you: p.id, pilot: profile, sector: { id: sector.def.id, name: sector.def.name }, serverTime: this.now });
     sink.send({ t: 'toast', text: `Welcome back, ${profile.name}`, kind: 'info' });
+    onJoin(this.ctx(p));
+    sink.send({ t: 'pilot', pilot: profile });
     return p;
   }
 
@@ -300,8 +326,10 @@ export class World {
         }
         const t = s.ents.get(msg.id);
         if (!t || !isShip(t) || t === p || dist2(p.x, p.y, t.x, t.y) > VIEW_RADIUS ** 2) return;
-        if (p.targetId !== t.id) p.attacking = false;
+        if (p.targetId !== t.id) p.attacking = !!msg.attack;
+        else if (msg.attack) p.attacking = true;
         p.targetId = t.id;
+        if (t.kind === EntKind.Npc) this.track(p, { k: 'lock' });
         break;
       }
       case 'attack': {
@@ -333,7 +361,8 @@ export class World {
           if (!this.canDamage(s, p, t)) return;
           p.rocketReadyAt = this.now + ROCKET_COOLDOWN_MS;
           s.addFx({ k: 'rocket', a: p.id, b: t.id }, p.x, p.y);
-          this.damage(s, p, t, ROCKET_DAMAGE * rand(0.9, 1.1));
+          const crit = Math.random() < CRIT_CHANCE;
+          this.damage(s, p, t, ROCKET_DAMAGE * rand(0.9, 1.1) * (crit ? CRIT_MULT : 1), crit);
         }
         break;
       }
@@ -358,6 +387,9 @@ export class World {
         const home = this.homeSector(p);
         const pt = this.spawnPoint(home);
         p.dead = false;
+        p.lifeStart = this.now;
+        p.dealtLife = 0;
+        p.recentHits = [];
         p.hull = p.maxHull;
         p.shield = p.maxShield;
         this.place(p, home, pt.x, pt.y);
@@ -389,6 +421,26 @@ export class World {
       case 'ping':
         p.sink.send({ t: 'pong', ts: msg.ts, serverTime: this.now });
         break;
+      case 'claim':
+        if (claimMission(this.ctx(p), Number(msg.index))) p.sink.send({ t: 'pilot', pilot: p.profile });
+        break;
+      case 'reroll':
+        if (reroll(this.ctx(p), Number(msg.index))) p.sink.send({ t: 'pilot', pilot: p.profile });
+        break;
+      case 'title':
+        if (msg.id === null || p.profile.achievements.includes(msg.id)) {
+          p.profile.title = msg.id;
+          p.known.clear(); // re-send our def so the new title shows (simplest: others refresh on re-entry)
+          for (const o of s.players) o.known.delete(p.id);
+          p.sink.send({ t: 'pilot', pilot: p.profile });
+        }
+        break;
+      case 'tutorial':
+        if (p.profile.tutorial >= 0) {
+          p.profile.tutorial = -1;
+          p.sink.send({ t: 'pilot', pilot: p.profile });
+        }
+        break;
     }
   }
 
@@ -402,6 +454,7 @@ export class World {
       return false;
     }
     p.profile[currency] -= price;
+    this.econ.spent[currency] += price;
     return true;
   }
 
@@ -412,6 +465,7 @@ export class World {
       if (!this.pay(p, a.packPrice * qty, a.currency)) return;
       p.profile.ammo[a.id] = (p.profile.ammo[a.id] ?? 0) + AMMO_PACK * qty;
       p.sink.send({ t: 'toast', text: `+${AMMO_PACK * qty} ${a.name}`, kind: 'reward' });
+      this.track(p, { k: 'buy' });
     } else {
       const item = ITEMS[itemId];
       if (!item) return;
@@ -424,6 +478,7 @@ export class World {
       for (let i = 0; i < qty && list.length < slots; i++) list.push(item.id);
       this.refreshStats(p);
       p.sink.send({ t: 'toast', text: `Purchased ${qty}× ${item.name}`, kind: 'reward' });
+      this.track(p, { k: 'buy' });
     }
     p.sink.send({ t: 'pilot', pilot: p.profile });
   }
@@ -463,20 +518,29 @@ export class World {
     if (v.kind === EntKind.Player && v.jumpAt) return false;
     if (a.kind === EntKind.Player && v.kind === EntKind.Player) {
       if (a.faction === v.faction || !s.def.pvp) return false;
+      if (s.def.owner && (a.profile.level <= NEWBIE_PVP_LEVEL || v.profile.level <= NEWBIE_PVP_LEVEL)) return false;
       if (s.inSafeZone(a.x, a.y) || s.inSafeZone(v.x, v.y)) return false;
     }
     if (a.kind === EntKind.Npc && v.kind === EntKind.Player && s.inSafeZone(v.x, v.y)) return false;
     return true;
   }
 
-  damage(s: Sector, a: Ship, v: Ship, amount: number) {
+  damage(s: Sector, a: Ship, v: Ship, amount: number, crit = false) {
     const dmg = Math.round(amount);
     const r = applyDamage(v.hull, v.shield, dmg);
     v.hull = r.hull;
     v.shield = r.shield;
     v.lastDamagedAt = this.now;
-    if (a.kind === EntKind.Player) a.lastDealtAt = this.now;
-    s.addFx({ k: 'hit', id: v.id, dmg }, v.x, v.y);
+    if (a.kind === EntKind.Player) {
+      a.lastDealtAt = this.now;
+      a.dealtLife += dmg;
+      if (!s.def.owner) this.track(a, { k: 'riftDamage', n: dmg });
+    }
+    if (v.kind === EntKind.Player) {
+      v.recentHits.push({ from: a.kind === EntKind.Player ? a.profile.name : (a.elite ? 'Elite ' : '') + a.def.name, dmg, t: this.now });
+      if (v.recentHits.length > 60) v.recentHits.shift();
+    }
+    s.addFx(crit ? { k: 'hit', id: v.id, dmg, crit: 1 } : { k: 'hit', id: v.id, dmg }, v.x, v.y);
     if (v.kind === EntKind.Npc) {
       if (a.kind === EntKind.Player) {
         v.damagers.set(a.id, (v.damagers.get(a.id) ?? 0) + dmg);
@@ -511,7 +575,14 @@ export class World {
         }
       }
       if (!best && killer.kind === EntKind.Player) best = killer;
-      if (best) this.reward(best, v.def.xp, v.def.credits, v.def.aether, 0, `${v.def.name} destroyed`);
+      if (best) {
+        const m = v.elite ? ELITE_REWARD_MULT : 1;
+        const streak = this.streak(best);
+        const bonus = 1 + Math.min(0.5, (streak - 1) * 0.1);
+        const name = (v.elite ? 'Elite ' : '') + v.def.name;
+        this.track(best, { k: 'kill', npc: v.def.id, elite: v.elite });
+        this.reward(best, v.def.xp * m, Math.round(v.def.credits * m * bonus), v.def.aether * m, 0, `${name} destroyed`, v.x, v.y);
+      }
       const type = v.def.id;
       s.respawns.push({ at: this.now + (v.def.id === 'hydra' ? 120000 : rand(8000, 15000)), spawn: () => s.spawnNpc(type) });
     } else {
@@ -519,10 +590,12 @@ export class World {
       v.targetId = null;
       v.jumpAt = 0;
       const by = killer.kind === EntKind.Player ? killer.profile.name : killer.def.name;
-      v.sink.send({ t: 'dead', by });
+      v.sink.send({ t: 'dead', by, recap: this.recap(v, killer) });
       if (killer.kind === EntKind.Player) {
         killer.profile.kills++;
-        this.reward(killer, 2000, 5000, 5, PVP_HONOR, `${v.profile.name} destroyed`);
+        this.streak(killer);
+        this.track(killer, { k: 'pvp' });
+        this.reward(killer, 2000, 5000, 10, PVP_HONOR, `${v.profile.name} destroyed`, v.x, v.y);
       }
       // NPCs chasing the victim give up
       for (const e of s.ents.values()) if (e.kind === EntKind.Npc && e.chaseId === v.id) {
@@ -532,12 +605,12 @@ export class World {
     }
   }
 
-  private reward(p: Player, xp: number, credits: number, aether: number, honor: number, label: string) {
+  private reward(p: Player, xp: number, credits: number, aether: number, honor: number, label: string, x: number, y: number) {
     const pr = p.profile;
     pr.xp += xp;
-    pr.credits += credits;
-    pr.aether += aether;
+    this.earn(p, credits, aether, 'kill');
     pr.honor += honor;
+    p.sink.send({ t: 'loot', x: Math.round(x), y: Math.round(y), credits, aether, xp });
     const parts = [`+${formatNum(credits)} CR`, `+${formatNum(xp)} XP`];
     if (aether) parts.push(`+${aether} AE`);
     if (honor) parts.push(`+${honor} Honor`);
@@ -546,8 +619,65 @@ export class World {
     if (lvl > pr.level) {
       pr.level = lvl;
       p.sink.send({ t: 'toast', text: `LEVEL UP! You are now level ${lvl}`, kind: 'level' });
+      checkAchievements(this.ctx(p));
     }
     p.sink.send({ t: 'pilot', pilot: pr });
+  }
+
+  // ------------------------------------------------------------------ progression helpers
+
+  econ = { since: Date.now(), earned: {} as Record<string, { credits: number; aether: number }>, spent: { credits: 0, aether: 0 } };
+
+  /** Grant currency and record it for economy telemetry. */
+  earn(p: Player, credits: number, aether: number, source: string) {
+    if (!credits && !aether) return;
+    p.profile.credits += credits;
+    p.profile.aether += aether;
+    const e = (this.econ.earned[source] ??= { credits: 0, aether: 0 });
+    e.credits += credits;
+    e.aether += aether;
+    if (credits > 0 && source !== 'streak') track(this.ctx(p), { k: 'credits', n: credits });
+  }
+
+  private ctxCache = new WeakMap<Player, ProgressCtx>();
+  ctx(p: Player): ProgressCtx {
+    let c = this.ctxCache.get(p);
+    if (!c) {
+      c = { userId: p.userId, profile: p.profile, send: (m) => p.sink.send(m), earn: (cr, ae, src) => this.earn(p, cr, ae, src) };
+      this.ctxCache.set(p, c);
+    }
+    return c;
+  }
+
+  private track(p: Player, ev: ProgressEvent) {
+    const step = p.profile.tutorial;
+    track(this.ctx(p), ev);
+    if (p.profile.tutorial !== step) p.sink.send({ t: 'pilot', pilot: p.profile });
+  }
+
+  /** Register a kill for streaks; returns the current streak length. */
+  private streak(p: Player): number {
+    p.streakTimes = p.streakTimes.filter((t) => this.now - t < STREAK_WINDOW_MS);
+    p.streakTimes.push(this.now);
+    const n = p.streakTimes.length;
+    const names: Record<number, string> = { 2: 'Double kill', 3: 'Triple kill', 4: 'Quad kill', 5: 'Rampage' };
+    if (n >= 2) p.sink.send({ t: 'toast', text: `${names[Math.min(5, n)]}!  +${Math.min(50, (n - 1) * 10)}% credits`, kind: 'streak' });
+    return n;
+  }
+
+  private recap(v: Player, killer: Ship): DeathRecap {
+    const by = new Map<string, number>();
+    for (const h of v.recentHits) if (this.now - h.t < 30000) by.set(h.from, (by.get(h.from) ?? 0) + h.dmg);
+    const taken = [...by.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const pr = v.profile;
+    const ship = SHIPS[pr.ship];
+    let tip = 'Shields regenerate out of combat — retreat early and come back stronger.';
+    if (pr.loadout.gens.length < ship.genSlots) tip = 'You have empty generator slots. Buy SG-1 shield generators in the Shop.';
+    else if (pr.loadout.lasers.length < ship.laserSlots) tip = 'You have empty laser slots. More lasers = faster kills.';
+    else if (killer.kind === EntKind.Npc && killer.def.aggressive) tip = `${killer.def.name}s attack on sight. Use Boost to escape and fight weaker aliens first.`;
+    else if (killer.kind === EntKind.Player) tip = 'Enemy pilots can\'t hit you in your station\'s safe zone. Lure them in, or upgrade your ship.';
+    else if (pr.ship === 'sparrow' && pr.credits >= SHIPS.falcon.price) tip = 'You can afford the Falcon — open the Hangar and upgrade!';
+    return { taken, dealt: v.dealtLife, lifeSeconds: Math.round((this.now - v.lifeStart) / 1000), tip };
   }
 
   // ------------------------------------------------------------------ tick
@@ -623,6 +753,11 @@ export class World {
       return;
     }
     this.moveShip(s, p, now < p.boostUntil ? BOOST_MULT : 1);
+    const safe = s.inSafeZone(p.x, p.y);
+    if (p.wasSafe && !safe && p.profile.tutorial === 0) {
+      this.track(p, { k: 'leaveSafe' });
+    }
+    p.wasSafe = safe;
     this.regen(p);
 
     // bonus boxes
@@ -653,7 +788,8 @@ export class World {
           }
           p.lastFire = now;
           s.addFx({ k: 'laser', a: p.id, b: t.id, ammo, n: p.laserCount }, p.x, p.y);
-          this.damage(s, p, t, p.laserDamage * AMMO[ammo].mult * rand(0.85, 1.15));
+          const crit = Math.random() < CRIT_CHANCE;
+          this.damage(s, p, t, p.laserDamage * AMMO[ammo].mult * rand(0.85, 1.15) * (crit ? CRIT_MULT : 1), crit);
         }
       }
     }
@@ -665,10 +801,10 @@ export class World {
     const pr = p.profile;
     let text = '';
     if (b.type === 'credits') {
-      pr.credits += b.amount;
+      this.earn(p, b.amount, 0, 'box');
       text = `+${formatNum(b.amount)} CR`;
     } else if (b.type === 'aether') {
-      pr.aether += b.amount;
+      this.earn(p, 0, b.amount, 'box');
       text = `+${b.amount} AE`;
     } else {
       const ammo: AmmoId = Math.random() < 0.8 ? 'x2' : 'x3';
@@ -676,6 +812,7 @@ export class World {
       text = `+${b.amount} ${AMMO[ammo].name}`;
     }
     p.sink.send({ t: 'toast', text: `Bonus box  ${text}`, kind: 'reward' });
+    this.track(p, { k: 'box' });
     p.sink.send({ t: 'pilot', pilot: pr });
     s.respawns.push({ at: this.now + rand(15000, 30000), spawn: () => s.spawnBox() });
   }
@@ -760,8 +897,13 @@ export class World {
   private entDef(e: Ent): EntDef {
     const x = Math.round(e.x);
     const y = Math.round(e.y);
-    if (e.kind === EntKind.Player) return { i: e.id, k: e.kind, t: e.profile.ship, name: e.profile.name, f: e.faction, lvl: e.profile.level, x, y };
-    if (e.kind === EntKind.Npc) return { i: e.id, k: e.kind, t: e.def.id, name: e.def.name, x, y };
+    if (e.kind === EntKind.Player) {
+      const d: EntDef = { i: e.id, k: e.kind, t: e.profile.ship, name: e.profile.name, f: e.faction, lvl: e.profile.level, x, y };
+      const title = titleOf(e.profile.title);
+      if (title) d.title = title;
+      return d;
+    }
+    if (e.kind === EntKind.Npc) return e.elite ? { i: e.id, k: e.kind, t: e.def.id, name: `Elite ${e.def.name}`, e: 1, x, y } : { i: e.id, k: e.kind, t: e.def.id, name: e.def.name, x, y };
     return { i: e.id, k: e.kind, t: e.type, x, y };
   }
 

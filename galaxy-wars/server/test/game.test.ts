@@ -80,16 +80,22 @@ describe('server', () => {
     // teleport the player next to an NPC via the world (test-only shortcut) and attack it
     const player = srv.world.online.get(w.pilot.id)!;
     const sector = srv.world.sectorOf(player)!;
-    const npc = [...sector.ents.values()].find((e: any) => e.kind === 1 && e.def.id === 'mite') as any;
+    const npc = [...sector.ents.values()].find((e: any) => e.kind === 1 && e.def.id === 'mite' && !e.elite) as any;
     player.x = player.destX = npc.x + 200;
     player.y = player.destY = npc.y;
     npc.hull = 50; npc.shield = 0;
     await c.waitFor('snap', (m) => !!m.e.find((s) => s[0] === npc.id));
-    c.send({ t: 'target', id: npc.id });
-    c.send({ t: 'attack', on: true });
+    player.profile.tutorial = 2; // 'lock' step
+    c.send({ t: 'target', id: npc.id, attack: true });
+    await c.waitFor('toast', (m) => m.text.includes('Lock a target'));
+    expect(player.profile.tutorial).toBeGreaterThanOrEqual(3);
     const toast = await c.waitFor('toast', (m) => m.text.includes('Mite destroyed'));
     expect(toast.kind).toBe('reward');
+    expect(player.profile.tutorial).toBe(4); // kill step done too
+    const loot = await c.waitFor('loot');
+    expect(loot.xp).toBeGreaterThanOrEqual(400);
     const pilot = await c.waitFor('pilot', (m) => m.pilot.xp >= 400);
+    expect(pilot.pilot.stats.npcKills.mite).toBe(1);
     expect(pilot.pilot.credits).toBeGreaterThan(2000);
 
     // movement is server-authoritative
@@ -119,6 +125,12 @@ describe('server', () => {
     (srv.world as any).place(pa, rift, 4000, 2500);
     (srv.world as any).place(pb, rift, 4300, 2500);
     expect(srv.world.canDamage(rift, pa, pb)).toBe(true);
+    // newbies are protected in home sectors but not in the Rift
+    const home = srv.world.sectors.get('nova-reach')!;
+    pa.x = pb.x = 4000; pa.y = pb.y = 2500;
+    expect(srv.world.canDamage(home, pa, pb)).toBe(false);
+    pa.profile.level = pb.profile.level = 5;
+    expect(srv.world.canDamage(home, pa, pb)).toBe(true);
     pb.faction = 'vex';
     expect(srv.world.canDamage(rift, pa, pb)).toBe(false);
     ca.ws.close();

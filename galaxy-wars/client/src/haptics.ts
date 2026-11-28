@@ -1,7 +1,8 @@
 // Haptics via Capacitor on device, navigator.vibrate on the web. Throttled.
 type Strength = 'light' | 'medium' | 'heavy';
 let last = 0;
-let enabled = true;
+import { settings } from './settings';
+let enabled = settings.haptics;
 let native: any = null;
 
 export function setHaptics(on: boolean) {

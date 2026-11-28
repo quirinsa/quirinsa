@@ -69,16 +69,16 @@ or their target while firing.
 |---|---|---|---|---|---|
 | Sparrow | free | 4,000 | 1 | 1 | 320 |
 | Falcon | 25,000 cr | 12,000 | 3 | 3 | 300 |
-| Phantom | 8,000 ae | 20,000 | 5 | 4 | 345 |
-| Warden | 30,000 ae | 48,000 | 8 | 8 | 270 |
+| Phantom | 5,000 ae | 20,000 | 5 | 4 | 345 |
+| Warden | 20,000 ae | 48,000 | 8 | 8 | 270 |
 
 | Item | Type | Price | Effect |
 |---|---|---|---|
-| PL-1 Pulse Laser | laser | 2,000 cr | 60 damage per shot |
-| PL-2 Pulse Laser | laser | 12,000 cr | 100 damage per shot |
-| PL-3 Prism Laser | laser | 2,500 ae | 150 damage per shot |
+| PL-1 Pulse Laser | laser | 2,000 cr | 80 damage per shot |
+| PL-2 Pulse Laser | laser | 12,000 cr | 120 damage per shot |
+| PL-3 Prism Laser | laser | 1,500 ae | 170 damage per shot |
 | SG-1 Shield Gen | generator | 4,000 cr | +2,000 shield |
-| SG-2 Shield Gen | generator | 3,000 ae | +4,500 shield |
+| SG-2 Shield Gen | generator | 1,800 ae | +4,500 shield |
 
 **Currencies:** **Credits** (cr) are the soft currency, earned from everything. **Aether** (ae) is
 the hard currency. You earn it slowly in-game, and it's the future in-app purchase.
@@ -89,7 +89,7 @@ the hard currency. You earn it slowly in-game, and it's the future in-app purcha
 |---|---|---|
 | x1 | 1× | free, unlimited |
 | x2 | 2× | 1,000 cr per 100 rounds |
-| x3 | 3× | 500 ae per 100 rounds |
+| x3 | 3× | 300 ae per 100 rounds |
 
 New pilots get a Sparrow, 1× PL-1, 1× SG-1, 2,000 credits and 100 rounds of x2.
 
@@ -112,15 +112,32 @@ New pilots get a Sparrow, 1× PL-1, 1× SG-1, 2,000 credits and 100 rounds of x2
 
 | NPC | Hull | Shield | Damage | Speed | Behavior | Reward (XP / cr / ae) |
 |---|---|---|---|---|---|---|
-| Mite | 800 | 400 | 25 | 280 | passive | 400 / 400 / 1 |
-| Skarn | 2,000 | 2,000 | 70 | 300 | passive | 800 / 900 / 2 |
-| Reaver | 8,000 | 4,000 | 170 | 260 | aggressive (450 range) | 3,200 / 3,500 / 8 |
-| Wraith | 12,000 | 8,000 | 260 | 370 | aggressive (550 range) | 6,000 / 7,000 / 14 |
-| Hydra | 60,000 | 30,000 | 520 | 210 | aggressive, boss | 25,000 / 40,000 / 64 |
+| Mite | 500 | 200 | 25 | 280 | passive | 400 / 400 / 2 |
+| Skarn | 1,400 | 1,000 | 70 | 300 | passive | 800 / 900 / 4 |
+| Reaver | 8,000 | 4,000 | 170 | 260 | aggressive (450 range) | 3,200 / 3,500 / 15 |
+| Wraith | 12,000 | 8,000 | 260 | 370 | aggressive (550 range) | 6,000 / 7,000 / 25 |
+| Hydra | 60,000 | 30,000 | 520 | 210 | aggressive, boss | 25,000 / 40,000 / 150 |
 
 **AI states:** wander → aggro (when attacked, or when an aggressive NPC sees a player in range) →
 chase (orbit the target at about 300 units and fire once per second) → leash (return after 1,800
 units or when the target is lost). NPCs avoid safe zones.
+
+**Elites:** 2% of non-boss NPCs spawn as Elites. They glow gold, have 2× hull and shields, and give 5× rewards.
+In home sectors, aggressive NPCs spawn at least 3,200 units from the station.
+
+**Crits and streaks:** Lasers and rockets have a 10% chance to deal 1.5× damage. Kills within 12 seconds
+of each other build a streak, worth +10% credits per kill, capped at +50%.
+
+**Rookie protection:** In home sectors, players can't attack or be attacked by players of level 3 or below.
+
+### Retention (v0.2)
+
+- **Tutorial:** 5 steps, run on the server, with rewards: leave the station → grab a box → lock a target →
+  destroy it → buy ammo.
+- **Daily missions:** 3 per day, rolled per pilot by level from a pool, with one free swap. Rewards are
+  credits and aether, claimed manually.
+- **Login streak:** A 7-day reward cycle with aether on day 7, plus a +400 aether bonus every 28 days.
+- **Achievements:** 16 achievements that pay aether and unlock titles, which show under your name.
 
 ### Progression
 

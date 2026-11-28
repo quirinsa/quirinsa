@@ -58,8 +58,8 @@ export interface ShipDef {
 export const SHIPS: Record<string, ShipDef> = {
   sparrow: { id: 'sparrow', name: 'Sparrow', price: 0, currency: 'credits', hull: 4000, laserSlots: 1, genSlots: 1, speed: 320, size: 34, desc: 'Nimble starter scout.' },
   falcon: { id: 'falcon', name: 'Falcon', price: 25000, currency: 'credits', hull: 12000, laserSlots: 3, genSlots: 3, speed: 300, size: 42, desc: 'Reliable frontline fighter.' },
-  phantom: { id: 'phantom', name: 'Phantom', price: 8000, currency: 'aether', hull: 20000, laserSlots: 5, genSlots: 4, speed: 345, size: 46, desc: 'Fast striker with a deadly bite.' },
-  warden: { id: 'warden', name: 'Warden', price: 30000, currency: 'aether', hull: 48000, laserSlots: 8, genSlots: 8, speed: 270, size: 60, desc: 'Flagship-class battle cruiser.' },
+  phantom: { id: 'phantom', name: 'Phantom', price: 5000, currency: 'aether', hull: 20000, laserSlots: 5, genSlots: 4, speed: 345, size: 46, desc: 'Fast striker with a deadly bite.' },
+  warden: { id: 'warden', name: 'Warden', price: 20000, currency: 'aether', hull: 48000, laserSlots: 8, genSlots: 8, speed: 270, size: 60, desc: 'Flagship-class battle cruiser.' },
 };
 export const SHIP_IDS = Object.keys(SHIPS);
 
@@ -76,11 +76,11 @@ export interface ItemDef {
 }
 
 export const ITEMS: Record<string, ItemDef> = {
-  pl1: { id: 'pl1', kind: 'laser', name: 'PL-1 Pulse Laser', price: 2000, currency: 'credits', value: 60, desc: '60 dmg / shot' },
-  pl2: { id: 'pl2', kind: 'laser', name: 'PL-2 Pulse Laser', price: 12000, currency: 'credits', value: 100, desc: '100 dmg / shot' },
-  pl3: { id: 'pl3', kind: 'laser', name: 'PL-3 Prism Laser', price: 2500, currency: 'aether', value: 150, desc: '150 dmg / shot' },
+  pl1: { id: 'pl1', kind: 'laser', name: 'PL-1 Pulse Laser', price: 2000, currency: 'credits', value: 80, desc: '80 dmg / shot' },
+  pl2: { id: 'pl2', kind: 'laser', name: 'PL-2 Pulse Laser', price: 12000, currency: 'credits', value: 120, desc: '120 dmg / shot' },
+  pl3: { id: 'pl3', kind: 'laser', name: 'PL-3 Prism Laser', price: 1500, currency: 'aether', value: 170, desc: '170 dmg / shot' },
   sg1: { id: 'sg1', kind: 'gen', name: 'SG-1 Shield Gen', price: 4000, currency: 'credits', value: 2000, desc: '+2,000 shield' },
-  sg2: { id: 'sg2', kind: 'gen', name: 'SG-2 Shield Gen', price: 3000, currency: 'aether', value: 4500, desc: '+4,500 shield' },
+  sg2: { id: 'sg2', kind: 'gen', name: 'SG-2 Shield Gen', price: 1800, currency: 'aether', value: 4500, desc: '+4,500 shield' },
 };
 export const ITEM_IDS = Object.keys(ITEMS);
 
@@ -97,7 +97,7 @@ export interface AmmoDef {
 export const AMMO: Record<AmmoId, AmmoDef> = {
   x1: { id: 'x1', name: 'x1 Standard', mult: 1, packPrice: 0, currency: 'credits', color: 0xff5050 },
   x2: { id: 'x2', name: 'x2 Plasma', mult: 2, packPrice: 1000, currency: 'credits', color: 0x50ff8a },
-  x3: { id: 'x3', name: 'x3 Void', mult: 3, packPrice: 500, currency: 'aether', color: 0x6ab8ff },
+  x3: { id: 'x3', name: 'x3 Void', mult: 3, packPrice: 300, currency: 'aether', color: 0x6ab8ff },
 };
 export const AMMO_IDS: AmmoId[] = ['x1', 'x2', 'x3'];
 export const AMMO_PACK = 100;
@@ -119,11 +119,11 @@ export interface NpcDef {
 }
 
 export const NPCS: Record<string, NpcDef> = {
-  mite: { id: 'mite', name: 'Mite', hull: 800, shield: 400, damage: 25, speed: 280, aggressive: false, aggroRange: 0, xp: 400, credits: 400, aether: 1, size: 26, color: 0x9dff6a },
-  skarn: { id: 'skarn', name: 'Skarn', hull: 2000, shield: 2000, damage: 70, speed: 300, aggressive: false, aggroRange: 0, xp: 800, credits: 900, aether: 2, size: 34, color: 0xffa04a },
-  reaver: { id: 'reaver', name: 'Reaver', hull: 8000, shield: 4000, damage: 170, speed: 260, aggressive: true, aggroRange: 450, xp: 3200, credits: 3500, aether: 8, size: 48, color: 0xff3d5a },
-  wraith: { id: 'wraith', name: 'Wraith', hull: 12000, shield: 8000, damage: 260, speed: 370, aggressive: true, aggroRange: 550, xp: 6000, credits: 7000, aether: 14, size: 44, color: 0xb36bff },
-  hydra: { id: 'hydra', name: 'Hydra', hull: 60000, shield: 30000, damage: 520, speed: 210, aggressive: true, aggroRange: 600, xp: 25000, credits: 40000, aether: 64, size: 96, color: 0xff2e88 },
+  mite: { id: 'mite', name: 'Mite', hull: 500, shield: 200, damage: 25, speed: 280, aggressive: false, aggroRange: 0, xp: 400, credits: 400, aether: 2, size: 26, color: 0x9dff6a },
+  skarn: { id: 'skarn', name: 'Skarn', hull: 1400, shield: 1000, damage: 70, speed: 300, aggressive: false, aggroRange: 0, xp: 800, credits: 900, aether: 4, size: 34, color: 0xffa04a },
+  reaver: { id: 'reaver', name: 'Reaver', hull: 8000, shield: 4000, damage: 170, speed: 260, aggressive: true, aggroRange: 450, xp: 3200, credits: 3500, aether: 15, size: 48, color: 0xff3d5a },
+  wraith: { id: 'wraith', name: 'Wraith', hull: 12000, shield: 8000, damage: 260, speed: 370, aggressive: true, aggroRange: 550, xp: 6000, credits: 7000, aether: 25, size: 44, color: 0xb36bff },
+  hydra: { id: 'hydra', name: 'Hydra', hull: 60000, shield: 30000, damage: 520, speed: 210, aggressive: true, aggroRange: 600, xp: 25000, credits: 40000, aether: 150, size: 96, color: 0xff2e88 },
 };
 
 export interface PortalDef {
@@ -228,6 +228,14 @@ export const NPC_LEASH = 1800;
 export const MAX_LEVEL = 20;
 export const PVP_HONOR = 100;
 export const CHAT_MAX = 140;
+export const CRIT_CHANCE = 0.1;
+export const CRIT_MULT = 1.5;
+export const ELITE_CHANCE = 0.02;
+export const ELITE_HP_MULT = 2;
+export const ELITE_REWARD_MULT = 5;
+export const STREAK_WINDOW_MS = 12000;
+/** pilots at or below this level can't be attacked by players in home sectors */
+export const NEWBIE_PVP_LEVEL = 3;
 
 export const STARTER = {
   ship: 'sparrow',

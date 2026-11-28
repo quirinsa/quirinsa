@@ -1,17 +1,21 @@
-import { AMMO, AMMO_PACK, FACTIONS, ITEMS, SHIPS, SHIP_IDS, formatNum, type Currency, type FactionId, type Loadout } from '@gw/shared';
+import { ACHIEVEMENTS, AMMO, AMMO_PACK, FACTIONS, ITEMS, NPCS, SHIPS, SHIP_IDS, STREAK_REWARDS, formatNum, missionLabel, titleOf, type Currency, type FactionId, type Loadout } from '@gw/shared';
 import { api, serverUrl } from '../api';
 import { emit, on, state } from '../state';
 import type { Net } from '../net';
 import { h } from './dom';
 import { setHaptics } from '../haptics';
+import { setSetting, settings as cfg } from '../settings';
+import { sfx } from '../audio';
 import { shipDataUrl } from '../game/textures';
 
-type Tab = 'hangar' | 'shop' | 'pilots' | 'settings';
+export type Tab = 'missions' | 'hangar' | 'shop' | 'pilots' | 'settings';
 let current: Tab = 'hangar';
 
 const price = (n: number, c: Currency) => h('span', { class: `price ${c}` }, n === 0 ? 'FREE' : formatNum(n));
 
-export function openMenu(net: Net) {
+export function openMenu(net: Net, tab?: Tab) {
+  if (tab) current = tab;
+  else if (state.pilot?.daily.missions.some((m) => !m.claimed && m.progress >= m.target)) current = 'missions';
   const overlay = h('div', { class: 'menu-overlay' });
   const sheet = h('div', { class: 'menu panel' });
   const tabs = h('div', { class: 'tabs' });
@@ -26,18 +30,25 @@ export function openMenu(net: Net) {
   });
   document.body.append(overlay);
 
-  const labels: Record<Tab, string> = { hangar: 'Hangar', shop: 'Shop', pilots: 'Pilots', settings: 'Settings' };
+  const labels: Record<Tab, string> = { missions: 'Missions', hangar: 'Hangar', shop: 'Shop', pilots: 'Pilots', settings: 'Settings' };
   const render = () => {
     tabs.replaceChildren(
       ...(Object.keys(labels) as Tab[]).map((t) =>
-        h('button', { class: `tab ${t === current ? 'active' : ''}`, onclick: () => ((current = t), render()) }, labels[t]),
+        h(
+          'button',
+          { class: `tab ${t === current ? 'active' : ''}`, onclick: () => ((current = t), sfx('tap'), render()) },
+          labels[t],
+          t === 'missions' && state.pilot?.daily.missions.some((m) => !m.claimed && m.progress >= m.target) ? h('i', { class: 'dot' }) : null,
+        ),
       ),
     );
     const p = state.pilot;
     if (p) wallet.replaceChildren(price(p.credits, 'credits'), price(p.aether, 'aether'));
+    const scroll = body.scrollTop;
     body.replaceChildren(
-      current === 'hangar' ? hangar(net) : current === 'shop' ? shop(net) : current === 'pilots' ? pilots() : settings(destroy),
+      current === 'missions' ? missions(net) : current === 'hangar' ? hangar(net) : current === 'shop' ? shop(net) : current === 'pilots' ? pilots() : settings(destroy),
     );
+    body.scrollTop = scroll;
   };
   const off = on('pilot', () => current !== 'pilots' && current !== 'settings' && render());
   render();
@@ -193,39 +204,131 @@ function pilots() {
   return box;
 }
 
+function missions(net: Net) {
+  const p = state.pilot!;
+  const d = p.daily;
+  const reset = new Date();
+  reset.setUTCHours(24, 0, 0, 0);
+  const hrs = Math.max(0, Math.floor((reset.getTime() - Date.now()) / 3600000));
+  const mins = Math.max(0, Math.floor(((reset.getTime() - Date.now()) % 3600000) / 60000));
+  const cycle = ((Math.max(1, p.streak.count) - 1) % 7) + 1;
+
+  const mission = (m: (typeof d.missions)[number], i: number) => {
+    const done = m.progress >= m.target;
+    return h(
+      'div',
+      { class: `mission ${m.claimed ? 'claimed' : done ? 'done' : ''}` },
+      h(
+        'div',
+        { class: 'mission-main' },
+        h('b', {}, missionLabel(m, (id) => NPCS[id]?.name ?? id)),
+        h('div', { class: 'mbar' }, h('i', { style: { width: `${(m.progress / m.target) * 100}%` } })),
+        h('small', {}, `${formatNum(m.progress)} / ${formatNum(m.target)}`, ' · ', price(m.credits, 'credits'), ' ', price(m.aether, 'aether')),
+      ),
+      m.claimed
+        ? h('span', { class: 'tag' }, 'DONE')
+        : done
+          ? h('button', { class: 'btn primary', onclick: () => net.send({ t: 'claim', index: i }) }, 'Claim')
+          : !d.rerolled
+            ? h('button', { class: 'btn ghost', title: 'Swap this mission (once per day)', onclick: () => net.send({ t: 'reroll', index: i }) }, '↻')
+            : null,
+    );
+  };
+
+  const ach = ACHIEVEMENTS.map((a) => {
+    const unlocked = p.achievements.includes(a.id);
+    const val = Math.min(a.goal, a.value(p.stats, p));
+    const active = p.title === a.id;
+    return h(
+      'div',
+      { class: `ach ${unlocked ? 'unlocked' : ''}` },
+      h('div', { class: 'ach-icon' }, unlocked ? '🏆' : '🔒'),
+      h('div', { class: 'ach-main' }, h('b', {}, a.name), h('small', {}, `${a.desc} · title «${a.title}» · +${a.aether} AE`), !unlocked ? h('div', { class: 'mbar' }, h('i', { style: { width: `${(val / a.goal) * 100}%` } })) : null),
+      unlocked
+        ? h('button', { class: `btn ${active ? 'primary' : 'ghost'}`, onclick: () => net.send({ t: 'title', id: active ? null : a.id }) }, active ? 'Worn' : 'Wear')
+        : null,
+    );
+  });
+
+  return h(
+    'div',
+    { class: 'missions' },
+    h('h3', {}, `Login streak — day ${p.streak.count}`),
+    h(
+      'div',
+      { class: 'streak-row small' },
+      ...STREAK_REWARDS.map((r, i) =>
+        h('div', { class: `streak-day ${i + 1 < cycle ? 'past' : ''} ${i + 1 === cycle ? 'today' : ''}` }, h('small', {}, `Day ${i + 1}`), h('b', { class: r.aether ? 'ae' : 'cr' }, r.aether ? `◆ ${r.aether}` : `◉ ${formatNum(r.credits)}`)),
+      ),
+    ),
+    h('h3', {}, `Daily missions`, h('span', { class: 'h3-note' }, `resets in ${hrs}h ${mins}m${d.rerolled ? '' : ' · 1 free swap'}`)),
+    ...d.missions.map(mission),
+    h('h3', {}, `Achievements ${p.achievements.length}/${ACHIEVEMENTS.length}`, h('span', { class: 'h3-note' }, p.title ? `wearing «${titleOf(p.title)}»` : 'unlock titles to show under your name')),
+    h('div', { class: 'achs' }, ...ach),
+  );
+}
+
 function settings(close: () => void) {
   const p = state.pilot!;
-  let hapticsOn = true;
-  try {
-    hapticsOn = localStorage.getItem('gw.haptics') !== '0';
-  } catch {
-    /* ignore */
-  }
+  const slider = (label: string, key: 'sfx' | 'music') =>
+    h(
+      'label',
+      { class: 'row' },
+      h('span', {}, label),
+      h('input', {
+        type: 'range',
+        min: '0',
+        max: '1',
+        step: '0.05',
+        value: String(cfg[key]),
+        oninput: (e: Event) => setSetting(key, Number((e.target as HTMLInputElement).value)),
+        onchange: () => sfx('laser1'),
+      }),
+    );
+  const toggle = (label: string, key: 'haptics' | 'tapAttack' | 'joystick' | 'leftHanded', hint?: string) =>
+    h(
+      'label',
+      { class: 'row toggle' },
+      h('span', {}, label, hint ? h('small', {}, hint) : null),
+      h('input', {
+        type: 'checkbox',
+        ...(cfg[key] ? { checked: true } : {}),
+        onchange: (e: Event) => {
+          const v = (e.target as HTMLInputElement).checked;
+          setSetting(key, v);
+          if (key === 'haptics') setHaptics(v);
+        },
+      }),
+    );
+  const scale = h(
+    'div',
+    { class: 'row' },
+    h('span', {}, 'HUD size'),
+    h(
+      'div',
+      { class: 'seg' },
+      ...[
+        ['S', 0.85],
+        ['M', 1],
+        ['L', 1.15],
+      ].map(([l, v]) => h('button', { class: cfg.uiScale === v ? 'active' : '', onclick: (e: Event) => (setSetting('uiScale', v as number), (e.currentTarget as HTMLElement).parentElement!.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b === e.currentTarget))) }, l as string)),
+    ),
+  );
   return h(
     'div',
     { class: 'settings' },
     h('p', {}, `Pilot `, h('b', { style: { color: FACTIONS[p.faction].css } }, p.name), ` · ${FACTIONS[p.faction].name}`),
     h('p', { class: 'hint' }, `Kills ${p.kills} · Honor ${formatNum(p.honor)} · Server ${serverUrl()} · Ping ${state.ping} ms`),
-    h(
-      'label',
-      { class: 'toggle' },
-      h('input', {
-        type: 'checkbox',
-        ...(hapticsOn ? { checked: true } : {}),
-        onchange: (e: Event) => {
-          const on = (e.target as HTMLInputElement).checked;
-          setHaptics(on);
-          try {
-            localStorage.setItem('gw.haptics', on ? '1' : '0');
-          } catch {
-            /* ignore */
-          }
-        },
-      }),
-      ' Haptic feedback',
-    ),
+    h('h3', {}, 'Audio'),
+    slider('Sound effects', 'sfx'),
+    slider('Music', 'music'),
     h('h3', {}, 'Controls'),
-    h('p', { class: 'hint' }, 'Tap or hold on space to fly · tap an enemy to lock · double-tap to lock + attack · tap the minimap to autopilot. Keyboard: Space attack, 1 rocket, 2 boost, J jump.'),
+    toggle('One-tap attack', 'tapAttack', 'Tapping an enemy locks and fires immediately'),
+    toggle('Virtual joystick', 'joystick', 'Drag on the left half of the screen to steer'),
+    toggle('Left-handed layout', 'leftHanded', 'Buttons on the left, joystick on the right'),
+    toggle('Haptic feedback', 'haptics'),
+    scale,
+    h('p', { class: 'hint' }, 'Tap or hold on space to fly · tap an enemy to lock · tap the minimap to autopilot. Keyboard: Space attack, T/Tab target, 1 rocket, 2 boost, J jump.'),
     h(
       'button',
       {

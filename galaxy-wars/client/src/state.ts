@@ -1,4 +1,4 @@
-import type { PilotProfile, SectorInfo, SelfState } from '@gw/shared';
+import type { DeathRecap, PilotProfile, SectorInfo, SelfState } from '@gw/shared';
 
 /** Tiny observable store shared by the renderer and the DOM HUD. */
 type Listener = () => void;
@@ -9,6 +9,7 @@ export const state = {
   me: null as SelfState | null,
   myId: -1,
   dead: false as false | string,
+  recap: null as DeathRecap | null,
   ping: 0,
   connected: false,
 };

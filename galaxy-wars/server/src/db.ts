@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { normalizeProfile } from './game/progress';
 import { FACTIONS, STARTER, type FactionId, type LeaderboardRow, type PilotProfile } from '@gw/shared';
 
 export interface UserRow {
@@ -62,7 +63,7 @@ export class Db {
       .prepare('INSERT INTO users (username, pass, salt, faction, created_at) VALUES (?, ?, ?, ?, ?)')
       .run(username, pass, salt, faction, Date.now());
     const id = Number(res.lastInsertRowid);
-    const profile: PilotProfile = {
+    const profile = {
       id,
       name: username,
       faction,
@@ -77,7 +78,9 @@ export class Db {
       items: { ...STARTER.items },
       loadout: { lasers: [...STARTER.loadout.lasers], gens: [...STARTER.loadout.gens] },
       ammo: { ...STARTER.ammo },
-    };
+    } as PilotProfile;
+    normalizeProfile(profile, id);
+    profile.tutorial = 0;
     const home = FACTIONS[faction].homeSector;
     this.savePilot({ profile, sector: home, x: -1, y: -1 });
     return profile;

@@ -6,12 +6,15 @@ import {
   FLAG_ATTACKING,
   FLAG_BOOST,
   FLAG_JUMPING,
+  FLAG_SAFE,
+  LASER_RANGE,
   NPCS,
   PORTAL_RADIUS,
   SAFE_ZONE_RADIUS,
   SECTORS,
   SHIPS,
   lerpAngle,
+  shipStats,
   type EntDef,
   type Fx,
   type SectorDef,
@@ -21,6 +24,29 @@ import { Tex } from './textures';
 import { emit, state } from '../state';
 import type { Net } from '../net';
 import { haptic } from '../haptics';
+import { music, sfx } from '../audio';
+import { settings } from '../settings';
+
+/** Name color for an NPC based on how dangerous it is for the current ship. */
+export function threat(npcId: string, elite: boolean): { color: string; skull: boolean } {
+  const def = NPCS[npcId];
+  const p = state.pilot;
+  if (!def || !p) return { color: '#ff8a8a', skull: false };
+  const st = shipStats(p.ship, p.loadout);
+  const mine = (st.maxHull + st.maxShield) * Math.max(30, st.laserDamage);
+  const k = elite ? 2 : 1;
+  const theirs = (def.hull + def.shield) * k * def.damage * k;
+  const r = theirs / mine;
+  if (r < 0.15) return { color: '#7dff9b', skull: false };
+  if (r < 0.7) return { color: '#ffd36a', skull: false };
+  if (r < 2.5) return { color: '#ff7a5a', skull: false };
+  return { color: '#ff3b4e', skull: true };
+}
+
+function npcLabel(def: EntDef) {
+  const t = threat(def.t, !!def.e);
+  return { text: (t.skull ? '☠ ' : '') + (def.e ? '★ ' : '') + (def.name ?? ''), fill: def.e ? '#ffd34a' : t.color };
+}
 
 const INTERP_DELAY = 110;
 
@@ -90,11 +116,21 @@ class EntView {
       this.shieldFx.alpha = 0;
       this.root.addChild(this.shieldFx);
 
-      const name = def.k === EntKind.Player ? `[${def.lvl}] ${def.name}` : def.name ?? '';
-      const fill = isMe ? '#ffffff' : def.k === EntKind.Player ? (def.f === state.pilot?.faction ? '#7dff9b' : FACTIONS[def.f ?? 'nova'].css) : '#ff8a8a';
+      const nl = def.k === EntKind.Npc ? npcLabel(def) : null;
+      const name = def.k === EntKind.Player ? `[${def.lvl}] ${def.name}${def.title ? `\n«${def.title}»` : ''}` : nl!.text;
+      const fill = isMe ? '#ffffff' : def.k === EntKind.Player ? (def.f === state.pilot?.faction ? '#7dff9b' : FACTIONS[def.f ?? 'nova'].css) : nl!.fill;
+      if (def.e) {
+        const halo = new Sprite(Tex.glow());
+        halo.anchor.set(0.5);
+        halo.tint = 0xffc83a;
+        halo.blendMode = 'add';
+        halo.alpha = 0.55;
+        halo.width = halo.height = size * 1.9;
+        this.body.addChild(halo);
+      }
       this.label = new Text({
         text: name,
-        style: { fontFamily: 'Rajdhani, system-ui, sans-serif', fontSize: 24, fontWeight: '700', fill, stroke: { color: '#000000', width: 4 } },
+        style: { fontFamily: 'Rajdhani, system-ui, sans-serif', fontSize: 24, fontWeight: '700', fill, align: 'center', lineHeight: 24, stroke: { color: '#000000', width: 4 } },
       });
       this.label.anchor.set(0.5, 0);
       this.label.scale.set(0.5);
@@ -105,6 +141,13 @@ class EntView {
     }
     this.body.addChild(this.sprite);
     this.root.addChildAt(this.body, 0);
+  }
+
+  refreshThreat() {
+    if (this.def.k !== EntKind.Npc || !this.label) return;
+    const nl = npcLabel(this.def);
+    this.label.text = nl.text;
+    this.label.style.fill = nl.fill;
   }
 
   push(s: Sample) {
@@ -189,6 +232,14 @@ export class Game {
   layerShips = new Container();
   layerFx = new Container();
   layerText = new Container();
+  layerScreen = new Container();
+  arrows: { s: Sprite; used: boolean }[] = [];
+  rangeRing!: Graphics;
+  stickGfx!: Graphics;
+  attackers = new Map<number, number>();
+  lastCombatAt = 0;
+  private stick: { id: number; ox: number; oy: number; dx: number; dy: number; lastSend: number } | null = null;
+  private lastAuto = { t: 0, id: -1 };
   stars: TilingSprite[] = [];
   ents = new Map<number, EntView>();
   particles: Particle[] = [];
@@ -235,7 +286,13 @@ export class Game {
       ts.alpha = alpha;
       this.stars.push(ts);
     }
-    this.app.stage.addChild(...this.stars, this.bgFar, this.world);
+    this.app.stage.addChild(...this.stars, this.bgFar, this.world, this.layerScreen);
+    this.rangeRing = new Graphics();
+    this.rangeRing.circle(0, 0, LASER_RANGE).stroke({ color: 0xffffff, alpha: 0.35, width: 3 });
+    this.rangeRing.visible = false;
+    this.stickGfx = new Graphics();
+    this.stickGfx.visible = false;
+    this.layerScreen.addChild(this.stickGfx);
     this.world.addChild(this.layerStatic, this.layerBoxes, this.layerShips, this.layerFx, this.layerText);
 
     this.selector = new Sprite(Tex.selector());
@@ -247,7 +304,7 @@ export class Game {
     this.destMarker.tint = 0x7de8ff;
     this.destMarker.blendMode = 'add';
     this.destMarker.alpha = 0;
-    this.layerBoxes.addChild(this.destMarker);
+    this.layerBoxes.addChild(this.destMarker, this.rangeRing);
     this.layerShips.addChild(this.selector);
 
     this.onResize();
@@ -387,15 +444,21 @@ export class Game {
         this.camX = m.x;
         this.camY = m.y;
         this.warpFlash();
+        sfx('jump');
         emit('sector');
         emit('dead');
         break;
       case 'pilot':
         state.pilot = m.pilot;
+        for (const v of this.ents.values()) v.refreshThreat();
         emit('pilot');
+        break;
+      case 'loot':
+        this.lootBurst(m.x, m.y, m.credits, m.aether);
         break;
       case 'dead':
         state.dead = m.by;
+        state.recap = m.recap;
         haptic('heavy');
         emit('dead');
         break;
@@ -427,7 +490,11 @@ export class Game {
     }
     const prevHp = state.me?.hp ?? 0;
     state.me = m.me;
-    if (m.me.hp < prevHp - 1) this.shake = Math.min(14, this.shake + 4);
+    if (m.me.hp < prevHp - 1) {
+      this.shake = Math.min(14, this.shake + 4);
+      this.lastCombatAt = performance.now();
+    }
+    if (m.me.attacking) this.lastCombatAt = performance.now();
     if (m.fx) for (const f of m.fx) this.playFx(f);
     emit('me');
   }
@@ -511,10 +578,20 @@ export class Game {
       const hit = this.pick(wp.x, wp.y);
       if (hit) {
         const now = performance.now();
-        this.net.send({ t: 'target', id: hit.def.i });
+        const hostile = !(hit.def.k === EntKind.Player && hit.def.f === state.pilot?.faction);
+        this.net.send({ t: 'target', id: hit.def.i, attack: settings.tapAttack && hostile });
         if (this.lastTap.id === hit.def.i && now - this.lastTap.t < 350) this.net.send({ t: 'attack', on: true });
         this.lastTap = { id: hit.def.i, t: now };
         haptic('light');
+        sfx('lock');
+        this.pointer = null;
+        return;
+      }
+      const sx = e.clientX - r.left;
+      const sy = e.clientY - r.top;
+      const stickSide = settings.leftHanded ? sx > this.app.screen.width * 0.5 : sx < this.app.screen.width * 0.5;
+      if (settings.joystick && stickSide && !this.stick) {
+        this.stick = { id: e.pointerId, ox: sx, oy: sy, dx: 0, dy: 0, lastSend: 0 };
         this.pointer = null;
         return;
       }
@@ -522,6 +599,20 @@ export class Game {
       this.moveTo(wp.x, wp.y);
     });
     c.addEventListener('pointermove', (e) => {
+      if (this.stick && this.stick.id === e.pointerId) {
+        const r = c.getBoundingClientRect();
+        let dx = e.clientX - r.left - this.stick.ox;
+        let dy = e.clientY - r.top - this.stick.oy;
+        const len = Math.hypot(dx, dy);
+        const max = 60;
+        if (len > max) {
+          dx = (dx / len) * max;
+          dy = (dy / len) * max;
+        }
+        this.stick.dx = dx / max;
+        this.stick.dy = dy / max;
+        return;
+      }
       const p = this.pointer;
       if (!p?.down || p.id !== e.pointerId) return;
       if (Math.hypot(e.clientX - p.startX, e.clientY - p.startY) > 8) p.moved = true;
@@ -534,6 +625,11 @@ export class Game {
     });
     const up = (e: PointerEvent) => {
       if (this.pointer?.id === e.pointerId) this.pointer = null;
+      if (this.stick?.id === e.pointerId) {
+        // stop where we are
+        if (Math.hypot(this.stick.dx, this.stick.dy) > 0.2) this.moveTo(this.me.x + Math.cos(this.me.a) * 30, this.me.y + Math.sin(this.me.a) * 30, false);
+        this.stick = null;
+      }
     };
     c.addEventListener('pointerup', up);
     c.addEventListener('pointercancel', up);
@@ -541,6 +637,10 @@ export class Game {
     window.addEventListener('keydown', (e) => {
       if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
       if (e.code === 'Space') this.net.send({ t: 'attack', on: !state.me?.attacking });
+      if (e.key === 't' || e.key === 'Tab') {
+        e.preventDefault();
+        this.autoTarget();
+      }
       if (e.key === '1') this.net.send({ t: 'ability', a: 'rocket' });
       if (e.key === '2') this.net.send({ t: 'ability', a: 'boost' });
       if (e.key === 'j') this.net.send({ t: 'jump' });
@@ -627,7 +727,14 @@ export class Game {
           this.beams.push({ glow, core, from: f.a, to: f.b, off: (i - (n - 1) / 2) * 12, life: 170 });
         }
         this.particle(Tex.glow(), from.x, from.y, { size: 50, life: 120, tint: color });
-        if (f.a === state.myId) haptic('light');
+        if (f.a === state.myId) {
+          haptic('light');
+          sfx(f.ammo === 'x3' ? 'laser3' : f.ammo === 'x2' ? 'laser2' : 'laser1');
+        } else {
+          const vol = this.near(from.x, from.y);
+          if (vol > 0) sfx(isNpc ? 'npcLaser' : 'laser1', vol * 0.6);
+        }
+        if (f.b === state.myId) this.attackers.set(f.a, performance.now());
         break;
       }
       case 'rocket': {
@@ -640,6 +747,7 @@ export class Game {
         s.width = s.height = 40;
         this.layerFx.addChild(s);
         this.rockets.push({ s, from: { x: from.x, y: from.y }, to: f.b, t: 0 });
+        sfx('rocket', Math.max(0.3, this.near(from.x, from.y)));
         break;
       }
       case 'hit': {
@@ -648,21 +756,135 @@ export class Game {
         const ev = this.ents.get(f.id);
         if (ev && ev.sh > 0) ev.shieldFlash = 1;
         const mine = f.id === state.myId;
-        this.floatText(v.x, v.y, f.dmg.toLocaleString('en-US'), mine ? '#ff5a5a' : '#fff3a0', mine ? 30 : 32);
-        if (mine) haptic('medium');
+        if (f.crit) {
+          this.floatText(v.x, v.y, f.dmg.toLocaleString('en-US') + '!', mine ? '#ff3a3a' : '#ff9a2a', 46);
+          this.particle(Tex.ring(), v.x, v.y, { size: 40, life: 260, tint: 0xffa83a, grow: 3 });
+        } else this.floatText(v.x, v.y, f.dmg.toLocaleString('en-US'), mine ? '#ff5a5a' : '#fff3a0', mine ? 30 : 32);
+        if (mine) {
+          haptic('medium');
+          sfx('hurt');
+        } else if (this.near(v.x, v.y) > 0) sfx(f.crit ? 'crit' : ev && ev.sh > 0 ? 'shieldHit' : 'hit', this.near(v.x, v.y));
         break;
       }
-      case 'boom':
+      case 'boom': {
         this.explosion(f.x, f.y, !!f.big);
+        const vol = this.near(f.x, f.y);
+        if (vol > 0) sfx(f.big ? 'bigBoom' : 'boom', vol);
         break;
+      }
       case 'pickup':
         for (let i = 0; i < 12; i++) {
           const a = (i / 12) * Math.PI * 2;
           this.particle(Tex.glow(), f.x, f.y, { vx: Math.cos(a) * 140, vy: Math.sin(a) * 140, size: 18, life: 450, tint: 0xfff07a, grow: -0.8 });
         }
         haptic('light');
+        if (this.near(f.x, f.y) > 0.8) sfx('pickup');
         break;
     }
+  }
+
+  /** 0..1 volume falloff by distance from our ship. */
+  private near(x: number, y: number) {
+    const d = Math.hypot(x - this.me.x, y - this.me.y);
+    return d > 1600 ? 0 : 1 - d / 1600;
+  }
+
+  /** Credits/aether particles that fly from the kill into our ship. */
+  private lootBurst(x: number, y: number, credits: number, aether: number) {
+    const n = Math.min(14, 4 + Math.floor(credits / 500));
+    const na = Math.min(8, aether > 0 ? 2 + Math.floor(aether / 5) : 0);
+    const spawn = (tint: number, i: number) => {
+      const s = new Sprite(Tex.glow());
+      s.anchor.set(0.5);
+      s.blendMode = 'add';
+      s.tint = tint;
+      s.width = s.height = 26;
+      s.position.set(x, y);
+      this.layerFx.addChild(s);
+      const a = Math.random() * Math.PI * 2;
+      const sp = 120 + Math.random() * 160;
+      this.coins.push({ s, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, t: -i * 0.03 });
+    };
+    for (let i = 0; i < n; i++) spawn(0xffd34a, i);
+    for (let i = 0; i < na; i++) spawn(0xc06bff, n + i);
+  }
+  coins: { s: Sprite; vx: number; vy: number; t: number }[] = [];
+
+  // ---------------------------------------------------------------- helpers for the HUD
+
+  hostiles(): EntView[] {
+    const out: EntView[] = [];
+    for (const v of this.ents.values()) {
+      if (v.def.i === state.myId || v.def.k === EntKind.Box) continue;
+      if (v.def.k === EntKind.Player && v.def.f === state.pilot?.faction) continue;
+      out.push(v);
+    }
+    return out.sort((a, b) => Math.hypot(a.x - this.me.x, a.y - this.me.y) - Math.hypot(b.x - this.me.x, b.y - this.me.y));
+  }
+
+  /** Lock the nearest hostile; tapping again quickly cycles to the next one. */
+  autoTarget() {
+    const near = this.hostiles().filter((v) => Math.hypot(v.x - this.me.x, v.y - this.me.y) < 1600);
+    // priority: whoever is shooting us, then targets we can handle, deadly ones last
+    const now0 = performance.now();
+    const rank = (v: EntView) => {
+      if (now0 - (this.attackers.get(v.def.i) ?? 0) < 4000) return 0;
+      if (v.def.k === EntKind.Npc && threat(v.def.t, !!v.def.e).skull) return 2;
+      return 1;
+    };
+    const list = near.map((v, i) => ({ v, r: rank(v) * 1000 + i })).sort((a, b) => a.r - b.r).map((x) => x.v);
+    if (!list.length) {
+      sfx('error');
+      return false;
+    }
+    const now = performance.now();
+    let pick = list[0];
+    const cur = state.me?.target;
+    if (cur != null && now - this.lastAuto.t < 4000) {
+      const i = list.findIndex((v) => v.def.i === cur);
+      if (i >= 0) pick = list[(i + 1) % list.length];
+    }
+    this.lastAuto = { t: now, id: pick.def.i };
+    this.net.send({ t: 'target', id: pick.def.i, attack: settings.tapAttack });
+    sfx('lock');
+    haptic('light');
+    return true;
+  }
+
+  /** Autopilot to base (or the portal home) / nearest portal. */
+  navTo(kind: 'home' | 'portal') {
+    const def = this.sectorDef;
+    if (!def) return;
+    if (kind === 'home' && def.base) return this.moveTo(def.base.x, def.base.y);
+    const home = state.pilot ? FACTIONS[state.pilot.faction].homeSector : '';
+    const portals = kind === 'home' ? def.portals.filter((p) => p.to === home) : def.portals;
+    const p = (portals.length ? portals : def.portals).slice().sort((a, b) => Math.hypot(a.x - this.me.x, a.y - this.me.y) - Math.hypot(b.x - this.me.x, b.y - this.me.y))[0];
+    if (p) this.moveTo(p.x, p.y);
+  }
+
+  /** World point the tutorial wants the player to look at. */
+  tutorialTarget(): { x: number; y: number } | null {
+    const step = state.pilot?.tutorial ?? -1;
+    const def = this.sectorDef;
+    if (step < 0 || !def) return null;
+    if (step === 0 && def.base) {
+      const a = Math.atan2(def.height / 2 - def.base.y, def.width / 2 - def.base.x);
+      return { x: def.base.x + Math.cos(a) * 1000, y: def.base.y + Math.sin(a) * 1000 };
+    }
+    const want = step === 1 ? EntKind.Box : step === 2 || step === 3 ? EntKind.Npc : -1;
+    if (want < 0) return null;
+    let best: EntView | null = null;
+    let bd = Infinity;
+    for (const v of this.ents.values()) {
+      if (v.def.k !== want) continue;
+      if (want === EntKind.Npc && v.def.t !== 'mite' && v.def.t !== 'skarn') continue;
+      const d = Math.hypot(v.x - this.me.x, v.y - this.me.y);
+      if (d < bd) {
+        bd = d;
+        best = v;
+      }
+    }
+    return best ? { x: best.x, y: best.y } : null;
   }
 
   // ---------------------------------------------------------------- frame
@@ -832,6 +1054,61 @@ export class Game {
     });
     for (const sp of this.spinners) sp.s.rotation += sp.v * dt;
 
+    // joystick steering
+    if (this.stick) {
+      const st = this.stick;
+      const mag = Math.hypot(st.dx, st.dy);
+      const now = performance.now();
+      if (mag > 0.15 && now - st.lastSend > 90) {
+        st.lastSend = now;
+        this.moveTo(me.x + (st.dx / mag) * 420, me.y + (st.dy / mag) * 420, false);
+      }
+      const g = this.stickGfx;
+      g.clear();
+      g.circle(st.ox, st.oy, 60).fill({ color: 0x0a1428, alpha: 0.35 }).stroke({ color: 0x7fd4ff, alpha: 0.5, width: 2 });
+      g.circle(st.ox + st.dx * 60, st.oy + st.dy * 60, 26).fill({ color: 0x7fd4ff, alpha: 0.55 });
+      g.visible = true;
+    } else this.stickGfx.visible = false;
+
+    // laser range ring while a target is locked
+    if (t && me.init) {
+      const inRange = Math.hypot(t.x - me.x, t.y - me.y) <= LASER_RANGE;
+      this.rangeRing.visible = true;
+      this.rangeRing.position.set(me.x, me.y);
+      this.rangeRing.tint = inRange ? 0x5dff9a : 0xff5a5a;
+      this.rangeRing.alpha = inRange ? 0.35 : 0.6 + Math.sin(performance.now() / 120) * 0.2;
+    } else this.rangeRing.visible = false;
+
+    // loot flying into the ship
+    this.coins = this.coins.filter((c) => {
+      c.t += dt;
+      if (c.t < 0) return true;
+      if (c.t < 0.35) {
+        c.s.x += c.vx * dt;
+        c.s.y += c.vy * dt;
+        c.vx *= 0.9;
+        c.vy *= 0.9;
+        return true;
+      }
+      const dx = me.x - c.s.x;
+      const dy = me.y - c.s.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 30) {
+        c.s.destroy();
+        sfx('coin', 0.7);
+        return false;
+      }
+      const sp = 500 + (c.t - 0.35) * 2600;
+      c.s.x += (dx / d) * Math.min(d, sp * dt);
+      c.s.y += (dy / d) * Math.min(d, sp * dt);
+      return true;
+    });
+
+    this.updateArrows();
+    const inCombat = performance.now() - this.lastCombatAt < 6000;
+    music.setState(inCombat ? 1 : 0, this.sectorDef?.id === 'rift');
+    void FLAG_SAFE;
+
     // camera
     if (me.init) {
       this.camX += (me.x - this.camX) * Math.min(1, dt * 8);
@@ -852,6 +1129,58 @@ export class Game {
     });
   }
 
+  private arrowTex: Texture | null = null;
+  private updateArrows() {
+    if (!this.arrowTex) {
+      const g = new Graphics();
+      g.poly([0, -14, 26, 0, 0, 14, 6, 0]).fill(0xffffff);
+      this.arrowTex = this.app.renderer.generateTexture(g);
+      g.destroy();
+    }
+    for (const a of this.arrows) a.used = false;
+    const w = this.app.screen.width;
+    const h = this.app.screen.height;
+    const margin = 46;
+    const show = (x: number, y: number, tint: number, scale = 1, pulse = false) => {
+      const sx = (x - this.camX) * this.zoom + w / 2;
+      const sy = (y - this.camY) * this.zoom + h / 2;
+      if (sx > 0 && sx < w && sy > 0 && sy < h) return;
+      let a = this.arrows.find((q) => !q.used);
+      if (!a) {
+        const s = new Sprite(this.arrowTex!);
+        s.anchor.set(0.5);
+        this.layerScreen.addChild(s);
+        a = { s, used: false };
+        this.arrows.push(a);
+      }
+      a.used = true;
+      const ang = Math.atan2(sy - h / 2, sx - w / 2);
+      const k = Math.min((w / 2 - margin) / Math.abs(Math.cos(ang) || 1e-6), (h / 2 - margin) / Math.abs(Math.sin(ang) || 1e-6));
+      a.s.position.set(w / 2 + Math.cos(ang) * k, h / 2 + Math.sin(ang) * k);
+      a.s.rotation = ang;
+      a.s.tint = tint;
+      a.s.scale.set(scale * (pulse ? 1 + Math.sin(performance.now() / 150) * 0.15 : 1));
+      a.s.alpha = 0.9;
+    };
+    const now = performance.now();
+    for (const [id, t] of this.attackers) {
+      if (now - t > 4000) {
+        this.attackers.delete(id);
+        continue;
+      }
+      const v = this.ents.get(id);
+      if (v) show(v.x, v.y, 0xff3a4a, 1.1, true);
+    }
+    const tut = this.tutorialTarget();
+    if (tut) show(tut.x, tut.y, 0xffe066, 1.3, true);
+    const def = this.sectorDef;
+    if (def && state.pilot) {
+      if (def.base && def.owner === state.pilot.faction) show(def.base.x, def.base.y, FACTIONS[def.owner].color, 0.75);
+      for (const p of def.portals) show(p.x, p.y, 0x7fd4ff, 0.75);
+    }
+    for (const a of this.arrows) a.s.visible = a.used;
+  }
+
   /** Visible entity positions for the minimap. */
   minimapDots() {
     const out: { x: number; y: number; c: string; r: number }[] = [];
@@ -869,6 +1198,6 @@ export class Game {
     if (tid === null || tid === undefined) return null;
     const v = this.ents.get(tid);
     if (!v) return null;
-    return { def: v.def, hp: v.hp, sh: v.sh, dist: Math.hypot(v.x - this.me.x, v.y - this.me.y) };
+    return { def: v.def, hp: v.hp, sh: v.sh, dist: Math.hypot(v.x - this.me.x, v.y - this.me.y), inRange: Math.hypot(v.x - this.me.x, v.y - this.me.y) <= LASER_RANGE };
   }
 }

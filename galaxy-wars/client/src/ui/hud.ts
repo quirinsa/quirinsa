@@ -1,46 +1,105 @@
-import { AMMO, AMMO_IDS, BOOST_COOLDOWN_MS, EntKind, FACTIONS, NPCS, ROCKET_COOLDOWN_MS, SECTORS, xpForLevel, type AmmoId, type ServerMsg } from '@gw/shared';
+import {
+  AMMO,
+  AMMO_IDS,
+  BOOST_COOLDOWN_MS,
+  EntKind,
+  FACTIONS,
+  ITEMS,
+  ROCKET_COOLDOWN_MS,
+  SECTORS,
+  SHIPS,
+  SHIP_IDS,
+  STREAK_REWARDS,
+  TUTORIAL,
+  formatNum,
+  xpForLevel,
+  type AmmoId,
+  type PilotProfile,
+  type ServerMsg,
+} from '@gw/shared';
 import { emit, on, state } from '../state';
 import type { Game } from '../game/game';
 import type { Net } from '../net';
 import { $, fmt, h } from './dom';
 import { openMenu } from './menu';
+import { sfx } from '../audio';
+import { once, settings } from '../settings';
 
 const ICON = {
   attack: `<svg viewBox="0 0 24 24"><path d="M12 2v5M12 17v5M2 12h5M17 12h5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="12" r="5.5" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg>`,
+  target: `<svg viewBox="0 0 24 24"><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>`,
   rocket: `<svg viewBox="0 0 24 24"><path d="M5 19l3-3m6-11c3 0 5 2 5 5l-7 7-5-5 7-7zM9 12l-4 1-2 3 4-1M12 15l-1 4-3 2 1-4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>`,
   boost: `<svg viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z" fill="currentColor"/></svg>`,
   jump: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/></svg>`,
   menu: `<svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`,
   chat: `<svg viewBox="0 0 24 24"><path d="M4 5h16v10H9l-5 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`,
+  home: `<svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9h-6v-6H9v6H3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`,
+  portal: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="4 3"/><path d="M9 12h7m-3-3l3 3-3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
 };
+
+/** Best affordable upgrade, used for the "next upgrade" hint. */
+export function recommendUpgrade(p: PilotProfile): { label: string; tab: 'shop' | 'hangar' } | null {
+  const ship = SHIPS[p.ship];
+  const can = (price: number, cur: 'credits' | 'aether') => p[cur] >= price;
+  const order = SHIP_IDS;
+  const nextShip = order.slice(order.indexOf(p.ship) + 1).find((id) => !p.ownedShips.includes(id));
+  if (nextShip && can(SHIPS[nextShip].price, SHIPS[nextShip].currency)) return { label: `${SHIPS[nextShip].name} ship`, tab: 'hangar' };
+  const owned = (id: string) => p.items[id] ?? 0;
+  const free = (kind: 'laser' | 'gen') => (kind === 'laser' ? ship.laserSlots - p.loadout.lasers.length : ship.genSlots - p.loadout.gens.length);
+  for (const kind of ['gen', 'laser'] as const) {
+    // owned spare items that just need equipping
+    const used = (id: string) => [...p.loadout.lasers, ...p.loadout.gens].filter((x) => x === id).length;
+    const spare = Object.values(ITEMS).find((it) => it.kind === kind && owned(it.id) > used(it.id));
+    if (free(kind) > 0 && spare) return { label: `Equip ${spare.name}`, tab: 'hangar' };
+    if (free(kind) > 0) {
+      const best = Object.values(ITEMS)
+        .filter((it) => it.kind === kind && can(it.price, it.currency))
+        .sort((a, b) => b.value - a.value)[0];
+      if (best) return { label: best.name, tab: 'shop' };
+    }
+  }
+  return null;
+}
 
 export function mountHud(root: HTMLElement, game: Game, net: Net) {
   const el = h('div', { class: 'hud' });
   el.innerHTML = `
-    <div class="hud-top-left panel">
-      <div class="pilot-row">
-        <div class="emblem"></div>
-        <div class="pilot-meta">
-          <div class="pilot-name"></div>
-          <div class="xp"><div class="xp-fill"></div></div>
+    <div class="hud-top-left">
+      <div class="panel pilot-card">
+        <div class="pilot-row">
+          <div class="emblem"></div>
+          <div class="pilot-meta">
+            <div class="pilot-name"></div>
+            <div class="xp"><div class="xp-fill"></div></div>
+          </div>
         </div>
+        <div class="currency"><span class="cr"></span><span class="ae"></span></div>
       </div>
-      <div class="currency"><span class="cr"></span><span class="ae"></span></div>
+      <div class="tutorial panel hidden">
+        <div class="tut-head"><span class="tut-step"></span><button class="tut-skip">Skip</button></div>
+        <b class="tut-title"></b>
+        <p class="tut-hint"></p>
+      </div>
     </div>
     <div class="hud-top-center target panel hidden">
       <div class="target-head"><span class="target-name"></span><span class="target-dist"></span><button class="target-close" aria-label="Clear target">✕</button></div>
       <div class="bar hp"><i></i></div>
       <div class="bar sh"><i></i></div>
+      <div class="oor hidden">OUT OF RANGE — fly closer</div>
     </div>
     <div class="hud-top-right">
       <div class="minimap panel"><canvas width="300" height="188"></canvas><div class="sector-name"></div></div>
       <div class="top-buttons">
         <span class="ping"></span>
-        <button class="icon-btn btn-menu" aria-label="Menu">${ICON.menu}</button>
+        <button class="icon-btn btn-menu" aria-label="Menu">${ICON.menu}<i class="badge hidden"></i></button>
+        <button class="icon-btn btn-home" aria-label="Fly home">${ICON.home}</button>
+        <button class="icon-btn btn-portal" aria-label="Fly to portal">${ICON.portal}</button>
       </div>
     </div>
+    <button class="upgrade-pill hidden"></button>
     <div class="toasts"></div>
     <div class="safe-badge hidden">SAFE ZONE</div>
+    <div class="tip hidden"><p></p><button class="btn">Got it</button></div>
     <div class="hud-bottom-left">
       <div class="chat-log"></div>
       <form class="chat-form hidden"><input maxlength="140" placeholder="Say something…" enterkeyhint="send" /></form>
@@ -57,14 +116,18 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
       <div class="act-cluster">
         <button class="act act-ammo" aria-label="Ammo"><b class="ammo-name">x1</b><small class="ammo-count">∞</small></button>
         <button class="act act-boost" aria-label="Boost">${ICON.boost}<div class="cd"></div></button>
+        <button class="act act-target" aria-label="Auto target">${ICON.target}</button>
         <button class="act act-rocket" aria-label="Rocket">${ICON.rocket}<div class="cd"></div></button>
         <button class="act act-attack" aria-label="Attack">${ICON.attack}</button>
       </div>
     </div>
+    <div class="level-flash hidden"></div>
     <div class="death hidden">
       <div class="death-card panel">
         <h2>SHIP DESTROYED</h2>
         <p class="death-by"></p>
+        <div class="recap"></div>
+        <p class="death-tip"></p>
         <button class="btn primary btn-respawn">Repair &amp; Respawn</button>
       </div>
     </div>
@@ -75,14 +138,25 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
   const q = (s: string) => $(s, el);
   const stop = (e: Event) => e.stopPropagation();
   el.querySelectorAll('button, .panel, form').forEach((b) => b.addEventListener('pointerdown', stop));
+  el.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => sfx('tap')));
 
   // ---- buttons
   q('.act-attack').addEventListener('click', () => {
-    if (state.me?.target == null) return toast('Tap an enemy to lock a target', 'info');
+    if (state.me?.target == null) {
+      if (!game.autoTarget()) toast('No enemies nearby', 'info');
+      if (!settings.tapAttack) setTimeout(() => net.send({ t: 'attack', on: true }), 80);
+      return;
+    }
     net.send({ t: 'attack', on: !state.me.attacking });
   });
+  q('.act-target').addEventListener('click', () => {
+    if (!game.autoTarget()) toast('No enemies nearby', 'info');
+  });
   q('.act-rocket').addEventListener('click', () => net.send({ t: 'ability', a: 'rocket' }));
-  q('.act-boost').addEventListener('click', () => net.send({ t: 'ability', a: 'boost' }));
+  q('.act-boost').addEventListener('click', () => {
+    if ((state.me?.boostCd ?? 0) <= 0) sfx('boost');
+    net.send({ t: 'ability', a: 'boost' });
+  });
   q('.act-jump').addEventListener('click', () => net.send({ t: 'jump' }));
   q('.act-ammo').addEventListener('click', () => {
     const cur = AMMO_IDS.indexOf(state.me?.ammo ?? 'x1');
@@ -96,7 +170,12 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
   });
   q('.target-close').addEventListener('click', () => net.send({ t: 'target', id: null }));
   q('.btn-menu').addEventListener('click', () => openMenu(net));
+  q('.btn-home').addEventListener('click', () => game.navTo('home'));
+  q('.btn-portal').addEventListener('click', () => game.navTo('portal'));
   q('.btn-respawn').addEventListener('click', () => net.send({ t: 'respawn' }));
+  q('.tut-skip').addEventListener('click', () => net.send({ t: 'tutorial', skip: true }));
+  const pill = q('.upgrade-pill');
+  pill.addEventListener('click', () => openMenu(net, (pill.dataset.tab as 'shop' | 'hangar') ?? 'shop'));
   const chatForm = q('.chat-form') as HTMLFormElement;
   const chatInput = chatForm.querySelector('input')!;
   q('.btn-chat').addEventListener('click', () => {
@@ -112,13 +191,18 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
     chatInput.blur();
   });
 
-  // minimap tap → fly there
+  // minimap tap → fly there (snaps to portals/base)
   const mm = q('.minimap canvas') as HTMLCanvasElement;
   mm.addEventListener('click', (e) => {
     const def = state.sector && SECTORS[state.sector.id];
     if (!def) return;
     const r = mm.getBoundingClientRect();
-    game.moveTo(((e.clientX - r.left) / r.width) * def.width, ((e.clientY - r.top) / r.height) * def.height);
+    let x = ((e.clientX - r.left) / r.width) * def.width;
+    let y = ((e.clientY - r.top) / r.height) * def.height;
+    const snaps = [...def.portals, ...(def.base ? [def.base] : [])];
+    const near = snaps.find((p) => Math.hypot(p.x - x, p.y - y) < 450);
+    if (near) ({ x, y } = near);
+    game.moveTo(x, y);
   });
 
   // ---- toasts
@@ -127,8 +211,62 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
     const t = h('div', { class: `toast ${kind}` }, text);
     toastsEl.prepend(t);
     while (toastsEl.children.length > 4) toastsEl.lastElementChild!.remove();
-    setTimeout(() => t.classList.add('out'), kind === 'level' ? 3500 : 2400);
-    setTimeout(() => t.remove(), kind === 'level' ? 4000 : 2900);
+    const long = kind === 'level' || kind === 'achievement';
+    setTimeout(() => t.classList.add('out'), long ? 3800 : 2400);
+    setTimeout(() => t.remove(), long ? 4300 : 2900);
+    if (kind === 'level') {
+      sfx('levelUp');
+      const f = q('.level-flash');
+      f.classList.remove('hidden');
+      f.style.animation = 'none';
+      void f.offsetWidth;
+      f.style.animation = '';
+      setTimeout(() => f.classList.add('hidden'), 1400);
+    } else if (kind === 'streak') sfx('streak');
+    else if (kind === 'achievement' || kind === 'mission') sfx('mission');
+    else if (kind === 'error') sfx('error');
+  }
+
+  // ---- first-time tips
+  const tipEl = q('.tip');
+  let tipShowing = false;
+  function tip(key: string, text: string) {
+    if (once.has(key) || tipShowing) return;
+    once.mark(key);
+    tipShowing = true;
+    tipEl.querySelector('p')!.textContent = text;
+    tipEl.classList.remove('hidden');
+  }
+  tipEl.querySelector('button')!.addEventListener('click', () => {
+    tipEl.classList.add('hidden');
+    tipShowing = false;
+  });
+
+  // ---- login streak popup
+  function streakPopup(m: Extract<ServerMsg, { t: 'daily' }>) {
+    const cycle = ((m.day - 1) % 7) + 1;
+    const ov = h('div', { class: 'menu-overlay' });
+    const days = STREAK_REWARDS.map((r, i) =>
+      h(
+        'div',
+        { class: `streak-day ${i + 1 < cycle ? 'past' : ''} ${i + 1 === cycle ? 'today' : ''}` },
+        h('small', {}, `Day ${i + 1}`),
+        h('b', { class: r.aether ? 'ae' : 'cr' }, r.aether ? `◆ ${r.aether}` : `◉ ${fmt(r.credits)}`),
+      ),
+    );
+    const card = h(
+      'div',
+      { class: 'panel streak-card' },
+      h('h2', {}, `Daily login — day ${m.day}`),
+      h('p', { class: 'hint' }, m.day > 1 ? `${m.day}-day streak! Come back tomorrow to keep it going.` : 'Log in every day for bigger rewards. Day 7 pays aether!'),
+      h('div', { class: 'streak-row' }, ...days),
+      h('p', { class: 'streak-got' }, 'You received ', m.credits ? `${formatNum(m.credits)} credits` : '', m.credits && m.aether ? ' and ' : '', m.aether ? `${m.aether} aether` : ''),
+      h('button', { class: 'btn primary wide', onclick: () => ov.remove() }, 'Collect'),
+    );
+    ov.append(card);
+    ov.addEventListener('pointerdown', (e) => e.stopPropagation());
+    document.body.append(ov);
+    sfx('mission');
   }
 
   // ---- chat log
@@ -144,6 +282,8 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
     if (m.t === 'toast') toast(m.text, m.kind);
     if (m.t === 'chat') addChat(m);
     if (m.t === 'kicked') toast(m.reason, 'error');
+    if (m.t === 'daily') setTimeout(() => streakPopup(m), 800);
+    if (m.t === 'sector' && m.sector.id === 'rift') tip('rift', 'Welcome to The Rift — a full PvP zone. Enemy pilots can attack you anywhere here, and the aliens are much tougher. The loot is worth it.');
   });
 
   // ---- reactive renders
@@ -160,6 +300,26 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
     q('.cr').textContent = fmt(p.credits);
     q('.ae').textContent = fmt(p.aether);
     renderAmmo();
+    // tutorial card
+    const tut = q('.tutorial');
+    const step = p.tutorial >= 0 ? TUTORIAL[p.tutorial] : null;
+    tut.classList.toggle('hidden', !step);
+    if (step) {
+      q('.tut-step').textContent = `TRAINING ${p.tutorial + 1}/${TUTORIAL.length}`;
+      q('.tut-title').textContent = step.title;
+      q('.tut-hint').textContent = step.hint;
+    }
+    // missions ready to claim + upgrade hint
+    const claimable = p.daily.missions.some((m) => !m.claimed && m.progress >= m.target);
+    const rec = recommendUpgrade(p);
+    const tutBuy = step?.id === 'buy';
+    q('.btn-menu .badge').classList.toggle('hidden', !(claimable || rec || tutBuy));
+    q('.btn-menu').classList.toggle('pulse', claimable || tutBuy);
+    pill.classList.toggle('hidden', !rec || p.tutorial >= 0);
+    if (rec) {
+      pill.textContent = `⬆ Upgrade ready: ${rec.label}`;
+      pill.dataset.tab = rec.tab;
+    }
   };
   const renderAmmo = () => {
     const a: AmmoId = state.me?.ammo ?? 'x1';
@@ -180,6 +340,7 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
     if (!me) return;
     setBar('.self .hp', (me.hp / me.maxHp) * 100, `${fmt(me.hp)} / ${fmt(me.maxHp)}`);
     setBar('.self .sh', me.maxSh ? (me.sh / me.maxSh) * 100 : 0, me.maxSh ? `${fmt(me.sh)} / ${fmt(me.maxSh)}` : 'no shield');
+    q('.self .hp').classList.toggle('low', me.hp / me.maxHp < 0.3);
     q('.act-attack').classList.toggle('on', me.attacking);
     q('.act-attack').classList.toggle('armed', me.target !== null);
     q('.act-jump').classList.toggle('hidden', !me.nearPortal);
@@ -191,23 +352,55 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
       lastAmmo = key;
       renderAmmo();
     }
+    if (me.nearPortal) tip('portal', 'Tap JUMP to warp to another sector. Your home portal leads to The Rift — the contested PvP zone.');
+    if (me.hp / me.maxHp < 0.35 && !state.dead) tip('lowhp', 'Hull critical! Hit Boost (⚡) to escape. Shields regenerate after 5s and your hull repairs after 10s out of combat — or fly home with the house button.');
   };
   const renderSector = () => {
     q('.sector-name').textContent = state.sector?.name ?? '';
+    const inHome = state.sector?.id === (state.pilot ? FACTIONS[state.pilot.faction].homeSector : '');
+    q('.btn-home').setAttribute('aria-label', inHome ? 'Fly to base' : 'Fly to home portal');
   };
   const renderDead = () => {
     q('.death').classList.toggle('hidden', !state.dead);
-    if (state.dead) q('.death-by').textContent = `Destroyed by ${state.dead}`;
+    if (!state.dead) return;
+    q('.death-by').textContent = `Destroyed by ${state.dead}`;
+    const r = state.recap;
+    const recap = q('.recap');
+    recap.replaceChildren();
+    if (r) {
+      const max = Math.max(1, ...r.taken.map((t) => t[1]));
+      recap.append(
+        h('div', { class: 'recap-stats' }, h('span', {}, `Survived ${r.lifeSeconds}s`), h('span', {}, `Damage dealt ${fmt(r.dealt)}`)),
+        ...r.taken.map(([name, dmg]) =>
+          h('div', { class: 'recap-row' }, h('span', {}, name), h('div', { class: 'recap-bar' }, h('i', { style: { width: `${(dmg / max) * 100}%` } })), h('b', {}, fmt(dmg))),
+        ),
+      );
+      q('.death-tip').textContent = '💡 ' + r.tip;
+    } else q('.death-tip').textContent = '';
   };
   const renderConn = () => q('.conn').classList.toggle('hidden', state.connected);
   const renderPing = () => (q('.ping').textContent = state.ping ? `${state.ping} ms` : '');
+  const renderSettings = () => {
+    el.classList.toggle('left-handed', settings.leftHanded);
+    el.style.setProperty('--ui', String(settings.uiScale));
+  };
 
-  const unsubs = [on('pilot', renderPilot), on('me', renderMe), on('sector', renderSector), on('dead', renderDead), on('conn', renderConn), on('ping', renderPing)];
+  const unsubs = [
+    on('pilot', renderPilot),
+    on('me', renderMe),
+    on('sector', renderSector),
+    on('dead', renderDead),
+    on('conn', renderConn),
+    on('ping', renderPing),
+    on('settings', renderSettings),
+  ];
   renderPilot();
   renderSector();
+  renderSettings();
 
   // target frame + minimap at 10 Hz
   const ctx = mm.getContext('2d')!;
+  let eliteTipped = false;
   const iv = setInterval(() => {
     const info = game.targetInfo();
     const tf = q('.target');
@@ -217,11 +410,19 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
       const name = d.k === EntKind.Player ? `[${d.lvl}] ${d.name}` : d.name ?? '';
       const nameEl = q('.target-name');
       nameEl.textContent = name;
-      nameEl.style.color = d.k === EntKind.Npc ? '#ff8a8a' : d.f === state.pilot?.faction ? '#7dff9b' : FACTIONS[d.f!].css;
+      nameEl.style.color = d.k === EntKind.Npc ? (d.e ? '#ffd34a' : '#ff8a8a') : d.f === state.pilot?.faction ? '#7dff9b' : FACTIONS[d.f!].css;
       q('.target-dist').textContent = `${Math.round(info.dist)}m`;
       setBar('.target .hp', info.hp);
       setBar('.target .sh', info.sh);
-      void NPCS;
+      q('.oor').classList.toggle('hidden', info.inRange || !state.me?.attacking);
+    }
+    if (!eliteTipped && game.minimapDots().length) {
+      for (const v of game.ents.values())
+        if (v.def.e) {
+          eliteTipped = true;
+          tip('elite', '★ An Elite alien is nearby! Elites glow gold, are twice as tough, and drop 5× rewards.');
+          break;
+        }
     }
     drawMinimap();
   }, 100);
@@ -272,7 +473,16 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
       ctx.arc(d.x * sx, d.y * sy, d.r * 1.4, 0, Math.PI * 2);
       ctx.fill();
     }
-    // view rect + me
+    // autopilot line
+    if (Math.hypot(game.me.destX - game.me.x, game.me.destY - game.me.y) > 200) {
+      ctx.strokeStyle = 'rgba(127,212,255,0.6)';
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(game.me.x * sx, game.me.y * sy);
+      ctx.lineTo(game.me.destX * sx, game.me.destY * sy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
     const vw = game.app.screen.width / game.zoom;
     const vh = game.app.screen.height / game.zoom;
     ctx.strokeStyle = 'rgba(255,255,255,0.35)';

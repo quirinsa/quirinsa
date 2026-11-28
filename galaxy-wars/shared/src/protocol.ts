@@ -1,4 +1,5 @@
 import type { AmmoId, FactionId } from './data';
+import type { Mission } from './progression';
 
 export interface Loadout {
   lasers: string[];
@@ -21,6 +22,24 @@ export interface PilotProfile {
   items: Record<string, number>;
   loadout: Loadout;
   ammo: Record<AmmoId, number>;
+  stats: PilotStats;
+  achievements: string[];
+  /** achievement id whose title is displayed */
+  title: string | null;
+  daily: { day: string; missions: Mission[]; rerolled: boolean };
+  streak: { day: string; count: number };
+  /** index of the current tutorial step; -1 = finished or skipped */
+  tutorial: number;
+}
+
+export interface PilotStats {
+  npcKills: Record<string, number>;
+  pvpKills: number;
+  elites: number;
+  boxes: number;
+  creditsEarned: number;
+  riftDamage: number;
+  bestStreak: number;
 }
 
 export enum EntKind {
@@ -38,6 +57,10 @@ export interface EntDef {
   name?: string;
   f?: FactionId;
   lvl?: number;
+  /** display title (players) */
+  title?: string;
+  /** elite NPC */
+  e?: 1;
   x: number;
   y: number;
 }
@@ -52,7 +75,7 @@ export const FLAG_JUMPING = 8;
 export type Fx =
   | { k: 'laser'; a: number; b: number; ammo: AmmoId; n: number }
   | { k: 'rocket'; a: number; b: number }
-  | { k: 'hit'; id: number; dmg: number; crit?: boolean }
+  | { k: 'hit'; id: number; dmg: number; crit?: 1 }
   | { k: 'boom'; id: number; x: number; y: number; big?: boolean }
   | { k: 'pickup'; id: number; x: number; y: number };
 
@@ -80,7 +103,7 @@ export interface SectorInfo {
 // ---------------- client -> server ----------------
 export type ClientMsg =
   | { t: 'move'; x: number; y: number }
-  | { t: 'target'; id: number | null }
+  | { t: 'target'; id: number | null; attack?: boolean }
   | { t: 'attack'; on: boolean }
   | { t: 'ammo'; ammo: AmmoId }
   | { t: 'ability'; a: 'rocket' | 'boost' }
@@ -90,7 +113,11 @@ export type ClientMsg =
   | { t: 'buy'; item: string; qty?: number }
   | { t: 'equip'; loadout: Loadout }
   | { t: 'ship'; id: string }
-  | { t: 'ping'; ts: number };
+  | { t: 'ping'; ts: number }
+  | { t: 'claim'; index: number }
+  | { t: 'reroll'; index: number }
+  | { t: 'title'; id: string | null }
+  | { t: 'tutorial'; skip: true };
 
 // ---------------- server -> client ----------------
 export type ServerMsg =
@@ -107,9 +134,11 @@ export type ServerMsg =
       me: SelfState;
     }
   | { t: 'pilot'; pilot: PilotProfile }
-  | { t: 'toast'; text: string; kind?: 'reward' | 'info' | 'error' | 'level' }
+  | { t: 'toast'; text: string; kind?: 'reward' | 'info' | 'error' | 'level' | 'streak' | 'achievement' | 'mission' }
+  | { t: 'loot'; x: number; y: number; credits: number; aether: number; xp: number }
+  | { t: 'daily'; day: number; credits: number; aether: number }
   | { t: 'chat'; from: string; f: FactionId | null; text: string }
-  | { t: 'dead'; by: string }
+  | { t: 'dead'; by: string; recap: DeathRecap }
   | { t: 'pong'; ts: number; serverTime: number }
   | { t: 'kicked'; reason: string };
 
@@ -126,4 +155,12 @@ export interface LeaderboardRow {
   xp: number;
   honor: number;
   kills: number;
+}
+
+export interface DeathRecap {
+  /** damage taken in the last 30s, by source name */
+  taken: [string, number][];
+  dealt: number;
+  lifeSeconds: number;
+  tip: string;
 }

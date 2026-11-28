@@ -109,7 +109,8 @@ export function startServer(opts: ServerOptions = {}) {
     if (req.method === 'GET' && path === '/api/stats') {
       const sectors: Record<string, number> = {};
       for (const [id, s] of world.sectors) sectors[id] = s.players.size;
-      return json(res, 200, { online: world.online.size, sectors });
+      const hours = Math.max(1 / 60, (Date.now() - world.econ.since) / 3600000);
+      return json(res, 200, { online: world.online.size, sectors, economy: { ...world.econ, hours: +hours.toFixed(2) } });
     }
     json(res, 404, { error: 'Not found' });
   }

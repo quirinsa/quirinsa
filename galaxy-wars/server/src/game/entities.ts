@@ -46,6 +46,13 @@ export interface Player extends ShipBase {
   jumpAt: number;
   jumpPortal: number;
   lastDealtAt: number;
+  /** kill timestamps for streaks */
+  streakTimes: number[];
+  /** recent incoming damage for the death recap */
+  recentHits: { from: string; dmg: number; t: number }[];
+  lifeStart: number;
+  dealtLife: number;
+  wasSafe: boolean;
   /** ids of entities the client currently knows about */
   known: Set<number>;
 }
@@ -55,6 +62,7 @@ export type NpcState = 'wander' | 'chase' | 'return';
 export interface Npc extends ShipBase {
   kind: EntKind.Npc;
   def: NpcDef;
+  elite: boolean;
   homeX: number;
   homeY: number;
   state: NpcState;
