@@ -49,6 +49,14 @@ export class Db {
         updated_at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS pilots_xp ON pilots(xp DESC);
+      CREATE TABLE IF NOT EXISTS reports (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        reporter_id INTEGER NOT NULL,
+        reported_name TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        context TEXT,
+        created_at INTEGER NOT NULL
+      );
     `);
   }
 
@@ -104,6 +112,27 @@ export class Db {
            level=excluded.level, xp=excluded.xp, honor=excluded.honor, kills=excluded.kills, updated_at=excluded.updated_at`,
       )
       .run(pr.id, JSON.stringify(pr), p.sector, p.x, p.y, pr.level, pr.xp, pr.honor, pr.kills, Date.now());
+  }
+
+  /** Permanently removes a user and their pilot (App Store account-deletion requirement). */
+  deleteUser(userId: number) {
+    this.db.prepare('DELETE FROM pilots WHERE user_id = ?').run(userId);
+    this.db.prepare('DELETE FROM reports WHERE reporter_id = ?').run(userId);
+    this.db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+  }
+
+  findUserById(id: number): UserRow | undefined {
+    return this.db.prepare('SELECT id, username, pass, salt, faction FROM users WHERE id = ?').get(id) as UserRow | undefined;
+  }
+
+  addReport(reporterId: number, reportedName: string, reason: string, context: string) {
+    this.db
+      .prepare('INSERT INTO reports (reporter_id, reported_name, reason, context, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(reporterId, reportedName.slice(0, 32), reason.slice(0, 200), context.slice(0, 2000), Date.now());
+  }
+
+  reports(limit = 100) {
+    return this.db.prepare('SELECT * FROM reports ORDER BY created_at DESC LIMIT ?').all(limit);
   }
 
   leaderboard(limit = 50): LeaderboardRow[] {

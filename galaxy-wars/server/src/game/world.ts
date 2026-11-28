@@ -60,6 +60,7 @@ import {
   type ServerMsg,
 } from '@gw/shared';
 import type { Db } from '../db';
+import { cleanChat } from '../moderation';
 import { checkAchievements, claimMission, normalizeProfile, onJoin, reroll, track, type ProgressCtx, type ProgressEvent } from './progress';
 import { isShip, newId, type Box, type BoxType, type Ent, type Npc, type Player, type Ship, type Sink } from './entities';
 
@@ -227,6 +228,7 @@ export class World {
       lastDamagedAt: 0,
       lastDealtAt: 0,
       streakTimes: [],
+      lastChatAt: 0,
       recentHits: [],
       lifeStart: Date.now(),
       dealtLife: 0,
@@ -254,6 +256,22 @@ export class World {
     onJoin(this.ctx(p));
     sink.send({ t: 'pilot', pilot: profile });
     return p;
+  }
+
+  chatLog: string[] = [];
+
+  /** Remove a player without saving (used for account deletion). */
+  kick(userId: number, reason: string) {
+    const p = this.online.get(userId);
+    if (!p) return;
+    const s = this.sectorOf(p);
+    if (s) {
+      s.ents.delete(p.id);
+      s.players.delete(p);
+    }
+    this.online.delete(userId);
+    p.sink.send({ t: 'kicked', reason });
+    p.sink.close(reason);
   }
 
   leave(p: Player) {
@@ -397,8 +415,13 @@ export class World {
         break;
       }
       case 'chat': {
-        const text = String(msg.text ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, CHAT_MAX);
+        let text = String(msg.text ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, CHAT_MAX);
         if (!text) return;
+        if (this.now - p.lastChatAt < 1000) return void p.sink.send({ t: 'toast', text: 'Slow down — one message per second', kind: 'error' });
+        p.lastChatAt = this.now;
+        text = cleanChat(text);
+        this.chatLog.push(`${p.profile.name}: ${text}`);
+        if (this.chatLog.length > 50) this.chatLog.shift();
         const out: ServerMsg = { t: 'chat', from: p.profile.name, f: p.faction, text };
         for (const other of this.online.values()) other.sink.send(out);
         break;
@@ -435,6 +458,13 @@ export class World {
           p.sink.send({ t: 'pilot', pilot: p.profile });
         }
         break;
+      case 'report': {
+        const name = String(msg.name ?? '').slice(0, 32);
+        if (!name || name === p.profile.name) return;
+        this.db.addReport(p.userId, name, String(msg.reason ?? 'unspecified'), this.chatLog.filter((l) => l.startsWith(name + ':')).slice(-10).join('\n'));
+        p.sink.send({ t: 'toast', text: `Thanks — ${name} has been reported to the moderators`, kind: 'info' });
+        break;
+      }
       case 'tutorial':
         if (p.profile.tutorial >= 0) {
           p.profile.tutorial = -1;

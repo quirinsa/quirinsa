@@ -53,11 +53,15 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   register: (username: string, password: string, faction: FactionId) =>
-    req<AuthResponse>('/api/register', { method: 'POST', body: JSON.stringify({ username, password, faction }) }),
+    req<AuthResponse>('/api/register', { method: 'POST', body: JSON.stringify({ username, password, faction, acceptTerms: true }) }),
+  deleteAccount: (password: string) => req<{ ok: true }>('/api/account/delete', { method: 'POST', body: JSON.stringify({ password }) }),
   login: (username: string, password: string) => req<AuthResponse>('/api/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
   me: () => req<{ pilot: PilotProfile }>('/api/me'),
   leaderboard: () => req<{ rows: LeaderboardRow[] }>('/api/leaderboard'),
 };
+
+/** Legal/support pages are served by the game server. */
+export const legalUrl = (page: 'privacy' | 'terms' | 'support') => `${serverUrl()}/${page}.html`;
 
 export function wsUrl(): string {
   return serverUrl().replace(/^http/, 'ws') + '/ws?token=' + encodeURIComponent(token.get() ?? '');

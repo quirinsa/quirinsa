@@ -1,5 +1,5 @@
 import { ACHIEVEMENTS, AMMO, AMMO_PACK, FACTIONS, ITEMS, NPCS, SHIPS, SHIP_IDS, STREAK_REWARDS, formatNum, missionLabel, titleOf, type Currency, type FactionId, type Loadout } from '@gw/shared';
-import { api, serverUrl } from '../api';
+import { api, legalUrl, serverUrl } from '../api';
 import { emit, on, state } from '../state';
 import type { Net } from '../net';
 import { h } from './dom';
@@ -353,16 +353,53 @@ function settings(close: () => void) {
     toggle('Haptic feedback', 'haptics'),
     scale,
     h('p', { class: 'hint' }, 'Tap or hold on space to fly · tap an enemy to lock · tap the minimap to autopilot. Keyboard: Space attack, T/Tab target, 1 rocket, 2 boost, J jump.'),
+    h('h3', {}, 'Account'),
     h(
-      'button',
-      {
-        class: 'btn danger',
-        onclick: () => {
-          close();
-          emit('logout');
+      'p',
+      { class: 'hint links' },
+      h('a', { href: legalUrl('support'), target: '_blank' }, 'Support'),
+      h('a', { href: legalUrl('privacy'), target: '_blank' }, 'Privacy'),
+      h('a', { href: legalUrl('terms'), target: '_blank' }, 'Terms'),
+    ),
+    h(
+      'div',
+      { class: 'account-btns' },
+      h(
+        'button',
+        {
+          class: 'btn',
+          onclick: () => {
+            close();
+            emit('logout');
+          },
         },
-      },
-      'Log out',
+        'Log out',
+      ),
+      h(
+        'button',
+        {
+          class: 'btn danger',
+          onclick: async () => {
+            if (!confirm(`Permanently delete ${p.name} and all progress? This cannot be undone.`)) return;
+            const pw = prompt('Enter your password to confirm deletion:');
+            if (!pw) return;
+            try {
+              await api.deleteAccount(pw);
+              try {
+                localStorage.removeItem('gw.lastName');
+              } catch {
+                /* ignore */
+              }
+              alert('Your account has been deleted.');
+              close();
+              emit('logout');
+            } catch (e) {
+              alert((e as Error).message);
+            }
+          },
+        },
+        'Delete account',
+      ),
     ),
   );
 }

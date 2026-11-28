@@ -271,8 +271,41 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
 
   // ---- chat log
   const chatLog = q('.chat-log');
+  const muted = new Set<string>(JSON.parse((() => { try { return localStorage.getItem('gw.muted') ?? '[]'; } catch { return '[]'; } })()));
+  const saveMuted = () => {
+    try {
+      localStorage.setItem('gw.muted', JSON.stringify([...muted]));
+    } catch {
+      /* ignore */
+    }
+  };
+  function chatActions(name: string) {
+    if (name === state.pilot?.name) return;
+    const ov = h('div', { class: 'menu-overlay' });
+    const close = () => ov.remove();
+    const isMuted = muted.has(name);
+    const card = h(
+      'div',
+      { class: 'panel action-sheet' },
+      h('b', {}, name),
+      h('button', { class: 'btn', onclick: () => { isMuted ? muted.delete(name) : muted.add(name); saveMuted(); toast(isMuted ? `${name} unmuted` : `${name} muted — you won't see their messages`); close(); } }, isMuted ? 'Unmute' : 'Mute / block'),
+      ...['Harassment', 'Hate speech', 'Cheating', 'Offensive name', 'Spam'].map((reason) =>
+        h('button', { class: 'btn ghost', onclick: () => { net.send({ t: 'report', name, reason }); muted.add(name); saveMuted(); close(); } }, `Report: ${reason}`),
+      ),
+      h('button', { class: 'btn ghost', onclick: close }, 'Cancel'),
+    );
+    ov.append(card);
+    ov.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      if (e.target === ov) close();
+    });
+    document.body.append(ov);
+  }
   function addChat(m: Extract<ServerMsg, { t: 'chat' }>) {
-    const line = h('div', { class: 'chat-line' }, h('b', { style: { color: m.f ? FACTIONS[m.f].css : '#fff' } }, m.from + ': '), m.text);
+    if (muted.has(m.from)) return;
+    const nameEl = h('b', { class: 'chat-name', style: { color: m.f ? FACTIONS[m.f].css : '#fff' } }, m.from + ': ');
+    nameEl.addEventListener('click', () => chatActions(m.from));
+    const line = h('div', { class: 'chat-line' }, nameEl, m.text);
     chatLog.append(line);
     while (chatLog.children.length > 5) chatLog.firstElementChild!.remove();
     setTimeout(() => line.classList.add('fade'), 12000);

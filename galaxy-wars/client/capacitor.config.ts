@@ -14,6 +14,7 @@ const config: CapacitorConfig = {
   },
   plugins: {
     StatusBar: { overlaysWebView: true, style: 'DARK' },
+    SplashScreen: { launchShowDuration: 900, launchAutoHide: true, backgroundColor: '#02030a', showSpinner: false },
   },
 };
 

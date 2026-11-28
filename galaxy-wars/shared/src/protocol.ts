@@ -117,7 +117,8 @@ export type ClientMsg =
   | { t: 'claim'; index: number }
   | { t: 'reroll'; index: number }
   | { t: 'title'; id: string | null }
-  | { t: 'tutorial'; skip: true };
+  | { t: 'tutorial'; skip: true }
+  | { t: 'report'; name: string; reason: string };
 
 // ---------------- server -> client ----------------
 export type ServerMsg =

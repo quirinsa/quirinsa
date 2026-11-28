@@ -1,5 +1,5 @@
 import { FACTIONS, FACTION_IDS, type FactionId } from '@gw/shared';
-import { api, defaultServer, serverUrl, setServerUrl, token } from '../api';
+import { api, defaultServer, legalUrl, serverUrl, setServerUrl, token } from '../api';
 import { shipDataUrl } from '../game/textures';
 import { h } from './dom';
 
@@ -27,6 +27,15 @@ export function authScreen(root: HTMLElement): Promise<void> {
       const pass = h('input', { name: 'password', type: 'password', placeholder: 'Password', autocomplete: mode === 'login' ? 'current-password' : 'new-password', required: true, minlength: '6' }) as HTMLInputElement;
       const server = h('input', { name: 'server', placeholder: defaultServer(), value: serverUrl(), autocapitalize: 'off' }) as HTMLInputElement;
       const submit = h('button', { class: 'btn primary wide', type: 'submit' }, mode === 'login' ? 'Launch' : 'Enlist & Launch');
+      const terms =
+        mode === 'register'
+          ? h(
+              'label',
+              { class: 'terms' },
+              h('input', { type: 'checkbox', name: 'terms', required: true }),
+              h('span', {}, 'I accept the ', h('a', { href: legalUrl('terms'), target: '_blank' }, 'Terms'), ' & ', h('a', { href: legalUrl('privacy'), target: '_blank' }, 'Privacy Policy'), '. No tolerance for abusive behavior.'),
+            )
+          : null;
 
       const factions =
         mode === 'register'
@@ -88,6 +97,7 @@ export function authScreen(root: HTMLElement): Promise<void> {
         factions ? h('label', { class: 'lbl' }, 'Choose your faction — this is permanent') : null,
         factions,
         h('div', { class: 'creds' }, name, pass),
+        terms,
         error ? h('div', { class: 'error' }, error) : null,
         submit,
         h('details', { class: 'adv' }, h('summary', {}, 'Server'), server),

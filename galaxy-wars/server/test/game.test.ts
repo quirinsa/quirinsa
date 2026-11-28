@@ -57,19 +57,32 @@ describe('server', () => {
   }
 
   it('registers, rejects bad input and logs in', async () => {
-    expect((await post('/api/register', { username: 'x', password: 'secret1', faction: 'nova' })).status).toBe(400);
-    const r = await post('/api/register', { username: 'Ace', password: 'secret1', faction: 'nova' });
+    expect((await post('/api/register', { username: 'x', password: 'secret1', faction: 'nova', acceptTerms: true })).status).toBe(400);
+    const r = await post('/api/register', { username: 'Ace', password: 'secret1', faction: 'nova', acceptTerms: true });
     expect(r.status).toBe(200);
     expect(r.body.pilot.ship).toBe('sparrow');
-    expect((await post('/api/register', { username: 'ace', password: 'secret1', faction: 'vex' })).status).toBe(409);
+    expect((await post('/api/register', { username: 'ace', password: 'secret1', faction: 'vex', acceptTerms: true })).status).toBe(409);
     expect((await post('/api/login', { username: 'ace', password: 'nope!!' })).status).toBe(401);
     const l = await post('/api/login', { username: 'ACE', password: 'secret1' });
     expect(l.status).toBe(200);
     expect(l.body.token).toBeTruthy();
+    expect((await post('/api/register', { username: 'NoTerms', password: 'secret1', faction: 'nova' })).status).toBe(400);
+    expect((await post('/api/register', { username: 'xFuckx', password: 'secret1', faction: 'nova', acceptTerms: true })).status).toBe(400);
+  });
+
+  it('deletes an account with the right password only', async () => {
+    const r = await post('/api/register', { username: 'Leaver', password: 'secret1', faction: 'vex', acceptTerms: true });
+    const del = (password: string) =>
+      fetch(base + '/api/account/delete', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${r.body.token}` }, body: JSON.stringify({ password }) }).then((x) => x.status);
+    expect(await del('wrong!!')).toBe(403);
+    expect(await del('secret1')).toBe(200);
+    expect((await post('/api/login', { username: 'Leaver', password: 'secret1' })).status).toBe(401);
+    // name is free again
+    expect((await post('/api/register', { username: 'Leaver', password: 'secret1', faction: 'vex', acceptTerms: true })).status).toBe(200);
   });
 
   it('joins the world, sees NPCs, moves and fights', async () => {
-    const r = await post('/api/register', { username: 'Hunter', password: 'secret1', faction: 'solari' });
+    const r = await post('/api/register', { username: 'Hunter', password: 'secret1', faction: 'solari', acceptTerms: true });
     const c = connect(r.body.token);
     await c.open;
     const w = await c.waitFor('welcome');
@@ -112,8 +125,8 @@ describe('server', () => {
   });
 
   it('blocks same-faction PvP but allows cross-faction outside safe zones', async () => {
-    const a = await post('/api/register', { username: 'Red1', password: 'secret1', faction: 'vex' });
-    const b = await post('/api/register', { username: 'Blue1', password: 'secret1', faction: 'nova' });
+    const a = await post('/api/register', { username: 'Red1', password: 'secret1', faction: 'vex', acceptTerms: true });
+    const b = await post('/api/register', { username: 'Blue1', password: 'secret1', faction: 'nova', acceptTerms: true });
     const ca = connect(a.body.token);
     const cb = connect(b.body.token);
     await Promise.all([ca.open, cb.open]);

@@ -46,6 +46,7 @@ export interface Player extends ShipBase {
   jumpAt: number;
   jumpPortal: number;
   lastDealtAt: number;
+  lastChatAt: number;
   /** kill timestamps for streaks */
   streakTimes: number[];
   /** recent incoming damage for the death recap */

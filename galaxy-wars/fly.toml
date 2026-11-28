@@ -1,0 +1,41 @@
+# Fly.io deployment (https://fly.io). One small VM is plenty for early access.
+#   fly launch --no-deploy --copy-config   (first time; pick an app name + region)
+#   fly volumes create gw_data --size 1
+#   fly secrets set GW_SECRET=$(openssl rand -hex 32) GW_ADMIN_KEY=$(openssl rand -hex 16)
+#   fly deploy
+app = "galaxy-wars"
+primary_region = "fra"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8787"
+  GW_DB = "/data/galaxy-wars.db"
+
+[[mounts]]
+  source = "gw_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8787
+  force_https = true
+  auto_stop_machines = "off"   # a game world must stay running
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [http_service.concurrency]
+    type = "connections"
+    soft_limit = 800
+    hard_limit = 1000
+
+  [[http_service.checks]]
+    interval = "15s"
+    timeout = "3s"
+    grace_period = "10s"
+    method = "GET"
+    path = "/health"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

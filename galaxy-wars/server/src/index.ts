@@ -8,6 +8,7 @@ import { FACTION_IDS, type AuthResponse, type ClientMsg, type FactionId, type Se
 import { Db } from './db';
 import { Tokens, hashPassword, verifyPassword } from './auth';
 import { World } from './game/world';
+import { isOffensive } from './moderation';
 import type { Player } from './game/entities';
 
 export interface ServerOptions {
@@ -89,6 +90,8 @@ export function startServer(opts: ServerOptions = {}) {
         if (!/^[A-Za-z0-9_]{3,16}$/.test(username)) return json(res, 400, { error: 'Name must be 3–16 letters, numbers or _' });
         if (password.length < 6) return json(res, 400, { error: 'Password must be at least 6 characters' });
         if (!FACTION_IDS.includes(faction)) return json(res, 400, { error: 'Pick a faction' });
+        if (isOffensive(username)) return json(res, 400, { error: 'Please choose a different pilot name' });
+        if (body?.acceptTerms !== true) return json(res, 400, { error: 'Please accept the Terms of Service' });
         if (db.findUser(username)) return json(res, 409, { error: 'That pilot name is taken' });
         const { hash, salt } = hashPassword(password);
         const pilot = db.createUser(username, hash, salt, faction);
@@ -104,6 +107,22 @@ export function startServer(opts: ServerOptions = {}) {
       const pilot = uid !== null ? profileFor(uid) : undefined;
       if (!pilot) return json(res, 401, { error: 'Session expired' });
       return json(res, 200, { pilot });
+    }
+    if (req.method === 'POST' && path === '/api/account/delete') {
+      const uid = tokens.verify((req.headers.authorization ?? '').replace(/^Bearer /, ''));
+      if (uid === null) return json(res, 401, { error: 'Session expired' });
+      const body = await readBody(req).catch(() => null);
+      const user = db.findUserById(uid);
+      if (!user || !verifyPassword(String(body?.password ?? ''), user.salt, user.pass)) return json(res, 403, { error: 'Wrong password' });
+      world.kick(uid, 'Account deleted');
+      db.deleteUser(uid);
+      log('deleted account', user.username);
+      return json(res, 200, { ok: true });
+    }
+    if (req.method === 'GET' && path === '/api/admin/reports') {
+      const key = process.env.GW_ADMIN_KEY;
+      if (!key || req.headers['x-admin-key'] !== key) return json(res, 403, { error: 'Forbidden' });
+      return json(res, 200, { reports: db.reports() });
     }
     if (req.method === 'GET' && path === '/api/leaderboard') return json(res, 200, { rows: db.leaderboard(50) });
     if (req.method === 'GET' && path === '/api/stats') {

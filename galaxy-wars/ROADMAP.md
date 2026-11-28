@@ -81,7 +81,7 @@ mechanics we implement in our own way. We don't copy content, names or art from 
 
 - [ ] **SO-1** **Clans**: create/join, tag on nameplate, roles, clan chat, clan bank, clan level and perks
 - [ ] **SO-2** Groups (up to 8): shared XP, group chat, group markers on the minimap, member HP bars
-- [ ] **SO-3** Friends list, private messages, block/report, profanity filter
+- [ ] **SO-3** Friends list, private messages — *block/report + profanity filter ✅ done*
 - [ ] **SO-4** Minimap ping ("attack here", "help")
 - [ ] **WAR-1** **Faction war**: Rift kills and objectives score faction points; the weekly winner gets +10% XP/credits for everyone
 - [ ] **WAR-2** Capturable Rift outposts (clan-owned; tax income; sieges on a schedule)
@@ -96,18 +96,18 @@ mechanics we implement in our own way. We don't copy content, names or art from 
 
 ## v0.5 — Launch readiness (P1)
 
-- [ ] **OPS-1** Hosted server (Fly.io / Railway / VPS) with TLS → `wss://`; health checks and auto-restart
+- [ ] **OPS-1** *(fly.toml + Dockerfile ready)* Hosted server (Fly.io / Railway / VPS) with TLS → `wss://`; health checks and auto-restart
 - [ ] **OPS-2** Postgres and migrations; nightly backups
 - [ ] **OPS-3** Crash/error reporting (Sentry/Crashlytics), server logs, uptime alerts
-- [ ] **ACC-1** Sign in with Apple / Google; guest play → upgrade to an account; password reset; account deletion (App Store requirement)
-- [ ] **ACC-2** Name moderation, terms, privacy policy, age rating questionnaire
+- [ ] **ACC-1** Sign in with Apple / Google; guest play → upgrade to an account; password reset — *account deletion ✅ done*
+- [x] **ACC-2** Name moderation, terms, privacy policy, age rating questionnaire (answers in PUBLISHING.md)
 - [ ] **PUSH-1** Push notifications: boss event starting, base under attack, daily missions reset, friend online
 - [ ] **IAP-1** Aether packs via RevenueCat; first-purchase bonus; receipt validation server-side
 - [ ] **IAP-2** Premium membership (+XP, auto-repair, cosmetic badge); never exclusive power
 - [ ] **AN-1** Analytics (GA4/Firebase): funnel, D1/D7/D30 retention, session length, economy sinks/sources
 - [ ] **AN-2** Remote config / A/B tests for drop rates, prices, tutorial variants
-- [ ] **APP-1** App icons, splash screens, store screenshots and trailer, ASO metadata
-- [ ] **APP-2** Device performance pass: 60fps on mid-range Android; quality setting (particles, glow, resolution)
+- [ ] **APP-1** *(icon + splash ✅)* App icons, splash screens, store screenshots and trailer, ASO metadata
+- [x] **APP-2** Device performance pass: 60fps on mid-range Android; quality setting (particles, glow, resolution)
 - [ ] **APP-3** Reconnect resilience: resume after app backgrounding, network switches (Wi-Fi ↔ LTE)
 
 ---

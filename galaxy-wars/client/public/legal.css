@@ -1,0 +1,9 @@
+:root { color-scheme: dark; }
+body { margin: 0; background: #02030a; color: #dfe8f8; font: 16px/1.6 system-ui, -apple-system, sans-serif; }
+main { max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; }
+h1 { font-size: 28px; margin: 0 0 4px; background: linear-gradient(90deg, #fff, #9fdcff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+h2 { font-size: 18px; margin-top: 28px; color: #9fdcff; }
+a { color: #4ff0ff; }
+.muted { color: #8ea3c7; font-size: 14px; }
+.ph { background: rgba(255, 210, 80, 0.15); color: #ffd34a; padding: 0 4px; border-radius: 4px; }
+nav { display: flex; gap: 16px; margin-bottom: 24px; font-size: 14px; }
