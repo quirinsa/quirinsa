@@ -8,7 +8,21 @@ keeps phones cool. Until real art exists, the game uses its procedural vector ar
 3D model (.glb)  ──►  art/render_sprites.py (Blender)  ──►  client/public/sprites/*.png + manifest.json  ──►  game
 ```
 
+Read **[STYLE.md](STYLE.md)** first. It's the binding art direction ("Hard Neon").
+
 ## 1. Get a model
+
+### Option 0: Free CC0 kits (recommended while this is a hobby project)
+
+- **Quaternius**: https://quaternius.com. Search "Ultimate Spaceships" or "Spaceships Pack". It's CC0
+  low-poly, which fits Hard Neon perfectly.
+- **Kenney Space Kit**: https://kenney.nl/assets/space-kit (CC0).
+- **Poly Pizza**: https://poly.pizza. Search "spaceship" and filter for CC0 or CC-BY. CC-BY needs a
+  credit line in the app.
+
+Download the `.glb` (or `.fbx`/`.obj`), put it in `art/models/`, and render with `--restyle`. The kits'
+colors get replaced by the Hard Neon palette, so everything matches.
+
 
 ### Option A: Freelance 3D artist (best quality)
 

@@ -36,6 +36,8 @@ ap.add_argument("--size", type=int, default=256, help="frame size in px")
 ap.add_argument("--tilt", type=float, default=32.0, help="camera tilt from straight-down, degrees (0 = pure top-down)")
 ap.add_argument("--out", default=os.path.join(os.path.dirname(__file__), "..", "client", "public", "sprites"))
 ap.add_argument("--samples", type=int, default=32)
+ap.add_argument("--restyle", action="store_true", help='repaint all materials in the "Hard Neon" palette (see art/STYLE.md)')
+ap.add_argument("--alien-color", default="#9dff6a", help="base color for --restyle on NPCs (hex)")
 args = ap.parse_args(argv)
 os.makedirs(args.out, exist_ok=True)
 
@@ -111,6 +113,65 @@ world = bpy.data.worlds.new("w")
 world.use_nodes = True
 world.node_tree.nodes["Background"].inputs[1].default_value = 0.25
 scene.world = world
+
+# ---------------------------------------------------------------- "Hard Neon" restyle (art/STYLE.md)
+def hex_rgb(h):
+    h = h.lstrip("#")
+    # sRGB hex → linear (Blender works in linear color)
+    return tuple(((int(h[i : i + 2], 16) / 255) ** 2.2) for i in (0, 2, 4))
+
+def principled(name, color, metallic=0.6, rough=0.45, emit=None, strength=0.0):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = m.node_tree.nodes.get("Principled BSDF")
+    b.inputs["Base Color"].default_value = (*color, 1)
+    b.inputs["Metallic"].default_value = metallic
+    b.inputs["Roughness"].default_value = rough
+    if emit is not None:
+        key = "Emission Color" if "Emission Color" in b.inputs else "Emission"
+        b.inputs[key].default_value = (*emit, 1)
+        b.inputs["Emission Strength"].default_value = strength
+    return m
+
+def luminance(mat):
+    try:
+        c = mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    except Exception:
+        return 0.3
+
+if args.restyle:
+    hull_dark, hull_light = hex_rgb("#3A4252"), hex_rgb("#6B778C")
+    alien = hex_rgb(args.alien_color)
+    cache = {}
+    def styled(mat):
+        n = (mat.name if mat else "").upper()
+        if n.startswith("ACCENT"):
+            mat.name = "ACCENT"  # keep for the mask pass
+            return principled("ACCENT", hex_rgb("#D0D0D0"), 0.3, 0.4)
+        if n.startswith("ENGINE"):
+            return cache.setdefault("ENGINE", principled("ENGINE", hex_rgb("#EFFFFF"), 0, 0.3, hex_rgb("#EFFFFF"), 6))
+        if n.startswith("GLASS"):
+            return cache.setdefault("GLASS", principled("GLASS", hex_rgb("#59D6FF"), 0.1, 0.1, hex_rgb("#1A6A9A"), 0.6))
+        if n.startswith("GLOW"):
+            return cache.setdefault("GLOW", principled("GLOW", alien, 0, 0.4, alien, 5))
+        if n.startswith("PANEL"):
+            return cache.setdefault("PANEL", principled("PANEL", hex_rgb("#9AA6BA"), 0.7, 0.35))
+        if args.kind == "npcs":
+            t = min(1.0, luminance(mat) * 2) if mat else 0.5
+            return principled("ALIEN", tuple(c * (0.25 + 0.35 * t) for c in alien), 0.2, 0.5)
+        t = min(1.0, luminance(mat) * 2.5) if mat else 0.5
+        return principled("HULL", tuple(a + (b - a) * t for a, b in zip(hull_dark, hull_light)), 0.65, 0.42)
+    for o in meshes:
+        if not o.material_slots:
+            o.data.materials.append(None)
+        for slot in o.material_slots:
+            old = slot.material
+            slot.material = styled(old)
+            if old and old.name.upper().startswith("ACCENT"):
+                slot.material.name = "ACCENT"
+        for poly in o.data.polygons:
+            poly.use_smooth = False  # faceted look
 
 # ---------------------------------------------------------------- materials for the accent pass
 accent_mats = {m for o in meshes for m in o.data.materials if m and m.name.upper().startswith("ACCENT")}

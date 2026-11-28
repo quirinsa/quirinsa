@@ -94,6 +94,13 @@ mechanics we implement in our own way. We don't copy content, names or art from 
 
 ---
 
+## Open decisions (discuss separately)
+
+- [ ] **BIZ-1** Legal: reuse the legal pages and setup from the Speed Widget repo; company "QT Studio" (may publish under BodyFast)
+- [ ] **BIZ-2** Analytics and behavior tracking plan, plus a consent flow (ATT on iOS, GDPR consent)
+- [ ] **BIZ-3** Monetization design: premium-currency catalog, starter packs, personalized offers, churn-prevention triggers. Must stay within App Store / Play rules and EU consumer law (show real prices, disclose loot-box odds, protect minors)
+- [ ] **BIZ-4** Final brand name and bundle ID (check store availability first)
+
 ## v0.5 — Launch readiness (P1)
 
 - [ ] **OPS-1** *(fly.toml + Dockerfile ready)* Hosted server (Fly.io / Railway / VPS) with TLS → `wss://`; health checks and auto-restart
