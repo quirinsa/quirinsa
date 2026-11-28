@@ -285,7 +285,7 @@ function settings(close: () => void) {
         onchange: () => sfx('laser1'),
       }),
     );
-  const toggle = (label: string, key: 'haptics' | 'tapAttack' | 'joystick' | 'leftHanded', hint?: string) =>
+  const toggle = (label: string, key: 'haptics' | 'tapAttack' | 'joystick' | 'leftHanded' | 'batterySaver', hint?: string) =>
     h(
       'label',
       { class: 'row toggle' },
@@ -322,6 +322,30 @@ function settings(close: () => void) {
     h('h3', {}, 'Audio'),
     slider('Sound effects', 'sfx'),
     slider('Music', 'music'),
+    h('h3', {}, 'Graphics & battery'),
+    h(
+      'div',
+      { class: 'row' },
+      h('span', {}, 'Quality', h('small', {}, 'Auto lowers effects if your device struggles')),
+      h(
+        'div',
+        { class: 'seg' },
+        ...(['auto', 'high', 'medium', 'low'] as const).map((qv) =>
+          h(
+            'button',
+            {
+              class: cfg.quality === qv ? 'active' : '',
+              onclick: (e: Event) => {
+                setSetting('quality', qv);
+                (e.currentTarget as HTMLElement).parentElement!.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b === e.currentTarget));
+              },
+            },
+            qv[0].toUpperCase() + qv.slice(1),
+          ),
+        ),
+      ),
+    ),
+    toggle('Battery saver', 'batterySaver', '30 fps cap — cooler phone, longer sessions'),
     h('h3', {}, 'Controls'),
     toggle('One-tap attack', 'tapAttack', 'Tapping an enemy locks and fires immediately'),
     toggle('Virtual joystick', 'joystick', 'Drag on the left half of the screen to steer'),

@@ -1,4 +1,4 @@
-import { Application, Container, Graphics, Sprite, Text, TilingSprite, type Texture } from 'pixi.js';
+import { Application, BitmapFont, BitmapText, Container, Graphics, Sprite, Text, TilingSprite, type Texture } from 'pixi.js';
 import {
   AMMO,
   EntKind,
@@ -26,6 +26,7 @@ import type { Net } from '../net';
 import { haptic } from '../haptics';
 import { music, sfx } from '../audio';
 import { settings } from '../settings';
+import { on as onState } from '../state';
 
 /** Name color for an NPC based on how dangerous it is for the current ship. */
 export function threat(npcId: string, elite: boolean): { color: string; skull: boolean } {
@@ -190,6 +191,35 @@ class EntView {
   }
 }
 
+/** Reusable sprites: avoids allocating/destroying GPU objects every frame (less GC = less heat). */
+class SpritePool {
+  private free: Sprite[] = [];
+  constructor(private parent: Container) {}
+  get(tex: Texture): Sprite {
+    const s = this.free.pop() ?? this.parent.addChild(new Sprite());
+    s.texture = tex;
+    s.visible = true;
+    s.anchor.set(0.5);
+    s.rotation = 0;
+    s.alpha = 1;
+    s.tint = 0xffffff;
+    s.blendMode = 'add';
+    s.scale.set(1);
+    return s;
+  }
+  release(s: Sprite) {
+    s.visible = false;
+    this.free.push(s);
+  }
+}
+
+const QUALITY = [
+  { name: 'high', res: 2, particles: 1 },
+  { name: 'medium', res: 1.5, particles: 0.55 },
+  { name: 'low', res: 1, particles: 0.25 },
+];
+const MAX_PARTICLES = 450;
+
 interface Particle {
   s: Sprite;
   vx: number;
@@ -218,7 +248,7 @@ interface Rocket {
 }
 
 interface FloatText {
-  t: Text;
+  t: BitmapText;
   life: number;
   vy: number;
 }
@@ -233,6 +263,12 @@ export class Game {
   layerFx = new Container();
   layerText = new Container();
   layerScreen = new Container();
+  pool = new SpritePool(this.layerFx);
+  private textPool: BitmapText[] = [];
+  quality = 0;
+  private fpsSamples: number[] = [];
+  private lastQualityChange = 0;
+  private visHandler = () => (document.hidden ? this.app.ticker.stop() : this.app.ticker.start());
   arrows: { s: Sprite; used: boolean }[] = [];
   rangeRing!: Graphics;
   stickGfx!: Graphics;
@@ -269,7 +305,7 @@ export class Game {
       resizeTo: el,
       antialias: true,
       background: 0x02030a,
-      resolution: Math.min(window.devicePixelRatio || 1, 2),
+      resolution: Math.min(window.devicePixelRatio || 1, QUALITY[0].res),
       autoDensity: true,
       preference: 'webgl',
       powerPreference: 'high-performance',
@@ -313,9 +349,56 @@ export class Game {
     this.bindInput();
     this.unsub = this.net.on((m) => this.onMsg(m));
     this.app.ticker.add((t) => this.frame(t.deltaMS));
+    BitmapFont.install({
+      name: 'gw-dmg',
+      style: { fontFamily: 'Rajdhani, system-ui, sans-serif', fontSize: 48, fontWeight: '800', fill: '#ffffff', stroke: { color: '#000000', width: 7 } },
+      chars: [['0', '9'], ',!+'],
+      resolution: 1,
+    });
+    document.addEventListener('visibilitychange', this.visHandler);
+    this.applySettings();
+    this.unsubSettings = onState('settings', () => this.applySettings());
+  }
+
+  private unsubSettings: (() => void) | null = null;
+
+  /** Frame cap + quality level from settings ('auto' adapts at runtime). */
+  applySettings() {
+    this.app.ticker.maxFPS = settings.batterySaver ? 30 : 60;
+    const fixed = settings.quality === 'auto' ? null : ['high', 'medium', 'low'].indexOf(settings.quality);
+    if (fixed !== null) this.setQuality(fixed);
+    else if (this.isLowEndGuess()) this.setQuality(Math.max(this.quality, 1));
+  }
+
+  private isLowEndGuess() {
+    const cores = navigator.hardwareConcurrency ?? 8;
+    return cores <= 4;
+  }
+
+  setQuality(q: number) {
+    q = Math.max(0, Math.min(QUALITY.length - 1, q));
+    this.quality = q;
+    this.lastQualityChange = performance.now();
+    this.fpsSamples = [];
+    const res = Math.min(window.devicePixelRatio || 1, QUALITY[q].res);
+    if (this.app.renderer && this.app.renderer.resolution !== res) this.app.renderer.resize(this.app.screen.width, this.app.screen.height, res);
+  }
+
+  /** Auto quality: step down when the device can't hold its frame target. */
+  private adaptQuality(dtMs: number) {
+    if (settings.quality !== 'auto') return;
+    this.fpsSamples.push(1000 / Math.max(1, dtMs));
+    if (this.fpsSamples.length < 180) return;
+    const avg = this.fpsSamples.reduce((a, b) => a + b, 0) / this.fpsSamples.length;
+    this.fpsSamples = [];
+    const target = settings.batterySaver ? 30 : 60;
+    const since = performance.now() - this.lastQualityChange;
+    if (avg < target * 0.82 && since > 6000 && this.quality < QUALITY.length - 1) this.setQuality(this.quality + 1);
   }
 
   destroy() {
+    this.unsubSettings?.();
+    document.removeEventListener('visibilitychange', this.visHandler);
     this.unsub?.();
     this.resizeObs?.disconnect();
     this.app.destroy(true, { children: true });
@@ -654,16 +737,15 @@ export class Game {
     return this.ents.get(id);
   }
 
-  private particle(tex: Texture, x: number, y: number, o: { vx?: number; vy?: number; life?: number; size?: number; tint?: number; grow?: number; alpha?: number }) {
-    const s = new Sprite(tex);
-    s.anchor.set(0.5);
-    s.blendMode = 'add';
+  private particle(tex: Texture, x: number, y: number, o: { vx?: number; vy?: number; life?: number; size?: number; tint?: number; grow?: number; alpha?: number; optional?: boolean }) {
+    if (o.optional && (Math.random() > QUALITY[this.quality].particles || this.particles.length > MAX_PARTICLES)) return;
+    if (this.particles.length > MAX_PARTICLES * 1.3) return;
+    const s = this.pool.get(tex);
     s.position.set(x, y);
     s.tint = o.tint ?? 0xffffff;
     const size = o.size ?? 20;
     s.width = s.height = size;
     s.alpha = o.alpha ?? 1;
-    this.layerFx.addChild(s);
     this.particles.push({ s, vx: o.vx ?? 0, vy: o.vy ?? 0, life: o.life ?? 500, max: o.life ?? 500, grow: o.grow ?? 0, startScale: s.scale.x, startAlpha: s.alpha });
   }
 
@@ -682,6 +764,7 @@ export class Game {
         life: 500 + Math.random() * 700,
         tint: Math.random() < 0.5 ? 0xff7a2a : 0xffd27a,
         grow: -0.6,
+        optional: true,
       });
     }
     const d = Math.hypot(x - this.me.x, y - this.me.y);
@@ -692,11 +775,18 @@ export class Game {
   }
 
   private floatText(x: number, y: number, text: string, color: string, size = 30) {
-    const t = new Text({ text, style: { fontFamily: 'Rajdhani, system-ui, sans-serif', fontSize: size, fontWeight: '800', fill: color, stroke: { color: '#000', width: 5 } } });
-    t.anchor.set(0.5);
-    t.scale.set(0.55);
+    let t = this.textPool.pop();
+    if (!t) {
+      t = new BitmapText({ text, style: { fontFamily: 'gw-dmg', fontSize: 48 } });
+      t.anchor.set(0.5);
+      this.layerText.addChild(t);
+    }
+    t.text = text;
+    t.tint = color;
+    t.visible = true;
+    t.alpha = 1;
+    t.scale.set((size / 48) * 0.6);
     t.position.set(x + (Math.random() - 0.5) * 30, y - 30);
-    this.layerText.addChild(t);
     this.texts.push({ t, life: 900, vy: -70 });
   }
 
@@ -716,14 +806,11 @@ export class Game {
         const color = isNpc ? (NPCS[shooter!.def.t]?.color ?? 0xff4040) : AMMO[f.ammo].color;
         const n = Math.min(3, Math.max(1, Math.ceil(f.n / 2)));
         for (let i = 0; i < n; i++) {
-          const glow = new Sprite(Tex.beam());
+          const glow = this.pool.get(Tex.beam());
           glow.anchor.set(0, 0.5);
           glow.tint = color;
-          glow.blendMode = 'add';
-          const core = new Sprite(Tex.beam());
+          const core = this.pool.get(Tex.beam());
           core.anchor.set(0, 0.5);
-          core.blendMode = 'add';
-          this.layerFx.addChild(glow, core);
           this.beams.push({ glow, core, from: f.a, to: f.b, off: (i - (n - 1) / 2) * 12, life: 170 });
         }
         this.particle(Tex.glow(), from.x, from.y, { size: 50, life: 120, tint: color });
@@ -740,12 +827,9 @@ export class Game {
       case 'rocket': {
         const from = this.pos(f.a);
         if (!from) return;
-        const s = new Sprite(Tex.glow());
-        s.anchor.set(0.5);
+        const s = this.pool.get(Tex.glow());
         s.tint = 0xffb050;
-        s.blendMode = 'add';
         s.width = s.height = 40;
-        this.layerFx.addChild(s);
         this.rockets.push({ s, from: { x: from.x, y: from.y }, to: f.b, t: 0 });
         sfx('rocket', Math.max(0.3, this.near(from.x, from.y)));
         break;
@@ -794,13 +878,10 @@ export class Game {
     const n = Math.min(14, 4 + Math.floor(credits / 500));
     const na = Math.min(8, aether > 0 ? 2 + Math.floor(aether / 5) : 0);
     const spawn = (tint: number, i: number) => {
-      const s = new Sprite(Tex.glow());
-      s.anchor.set(0.5);
-      s.blendMode = 'add';
+      const s = this.pool.get(Tex.glow());
       s.tint = tint;
       s.width = s.height = 26;
       s.position.set(x, y);
-      this.layerFx.addChild(s);
       const a = Math.random() * Math.PI * 2;
       const sp = 120 + Math.random() * 160;
       this.coins.push({ s, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, t: -i * 0.03 });
@@ -890,6 +971,7 @@ export class Game {
   // ---------------------------------------------------------------- frame
 
   private frame(dtMs: number) {
+    this.adaptQuality(dtMs);
     const dt = Math.min(0.05, dtMs / 1000);
     const renderT = performance.now() + (this.serverOffset ?? 0) - INTERP_DELAY;
 
@@ -949,7 +1031,7 @@ export class Game {
         const bx = v.x - Math.cos(v.a) * v.size * 0.42;
         const by = v.y - Math.sin(v.a) * v.size * 0.42;
         const col = v.def.k === EntKind.Player ? FACTIONS[v.def.f ?? 'nova'].color : NPCS[v.def.t]?.color ?? 0xffffff;
-        this.particle(Tex.glow(), bx, by, { size: boost ? 34 : 22, life: boost ? 500 : 340, tint: col, grow: -0.7, alpha: 0.7 });
+        this.particle(Tex.glow(), bx, by, { size: boost ? 34 : 22, life: boost ? 500 : 340, tint: col, grow: -0.7, alpha: 0.7, optional: true });
       }
       if (v.shieldFx) {
         v.shieldFlash = Math.max(0, v.shieldFlash - dt * 4);
@@ -986,8 +1068,8 @@ export class Game {
       const from = this.pos(b.from);
       const to = this.pos(b.to);
       if (b.life <= 0 || !from || !to) {
-        b.glow.destroy();
-        b.core.destroy();
+        this.pool.release(b.glow);
+        this.pool.release(b.core);
         return false;
       }
       const ang = Math.atan2(to.y - from.y, to.x - from.x);
@@ -1014,12 +1096,12 @@ export class Game {
       const to = this.pos(r.to);
       if (!to || r.t >= 1) {
         if (to) this.explosion(to.x, to.y, false);
-        r.s.destroy();
+        this.pool.release(r.s);
         return false;
       }
       const e = r.t * r.t;
       r.s.position.set(r.from.x + (to.x - r.from.x) * e, r.from.y + (to.y - r.from.y) * e);
-      this.particle(Tex.glow(), r.s.x, r.s.y, { size: 26, life: 300, tint: 0xff8a3a, grow: -0.8, alpha: 0.8 });
+      this.particle(Tex.glow(), r.s.x, r.s.y, { size: 26, life: 300, tint: 0xff8a3a, grow: -0.8, alpha: 0.8, optional: true });
       return true;
     });
 
@@ -1028,7 +1110,7 @@ export class Game {
       const p = this.particles[i];
       p.life -= dtMs;
       if (p.life <= 0) {
-        p.s.destroy();
+        this.pool.release(p.s);
         this.particles[i] = this.particles[this.particles.length - 1];
         this.particles.pop();
         continue;
@@ -1045,7 +1127,8 @@ export class Game {
     this.texts = this.texts.filter((f) => {
       f.life -= dtMs;
       if (f.life <= 0) {
-        f.t.destroy();
+        f.t.visible = false;
+        this.textPool.push(f.t);
         return false;
       }
       f.t.y += f.vy * dt;
@@ -1094,7 +1177,7 @@ export class Game {
       const dy = me.y - c.s.y;
       const d = Math.hypot(dx, dy);
       if (d < 30) {
-        c.s.destroy();
+        this.pool.release(c.s);
         sfx('coin', 0.7);
         return false;
       }

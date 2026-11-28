@@ -1,6 +1,6 @@
 :root {
   --bg: #02030a;
-  --panel: rgba(10, 18, 38, 0.72);
+  --panel: rgba(10, 18, 38, 0.86);
   --panel-solid: #0b1428;
   --line: rgba(110, 170, 255, 0.22);
   --line-strong: rgba(120, 190, 255, 0.5);
@@ -34,8 +34,6 @@ input { font: inherit; -webkit-user-select: text; user-select: text; }
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 14px;
-  backdrop-filter: blur(10px) saturate(140%);
-  -webkit-backdrop-filter: blur(10px) saturate(140%);
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
@@ -210,8 +208,8 @@ input { font: inherit; -webkit-user-select: text; user-select: text; }
 .act-cluster { position: relative; width: 236px; height: 160px; }
 .act {
   position: absolute; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line-strong);
-  background: radial-gradient(circle at 50% 30%, rgba(80, 130, 230, 0.45), rgba(10, 20, 50, 0.75));
-  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); transition: transform 0.08s, box-shadow 0.2s; overflow: hidden;
+  background: radial-gradient(circle at 50% 30%, rgba(80, 130, 230, 0.55), rgba(10, 20, 50, 0.88));
+  transition: transform 0.08s, box-shadow 0.2s; overflow: hidden;
 }
 .act:active { transform: scale(0.92); }
 .act svg { width: 46%; height: 46%; position: relative; z-index: 1; }

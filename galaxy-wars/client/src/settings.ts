@@ -10,10 +10,13 @@ export interface Settings {
   joystick: boolean;
   leftHanded: boolean;
   uiScale: number;
+  quality: 'auto' | 'high' | 'medium' | 'low';
+  /** cap at 30 fps */
+  batterySaver: boolean;
 }
 
 const KEY = 'gw.settings';
-const defaults: Settings = { sfx: 0.8, music: 0.45, haptics: true, tapAttack: true, joystick: false, leftHanded: false, uiScale: 1 };
+const defaults: Settings = { sfx: 0.8, music: 0.45, haptics: true, tapAttack: true, joystick: false, leftHanded: false, uiScale: 1, quality: 'auto', batterySaver: false };
 
 function load(): Settings {
   try {
