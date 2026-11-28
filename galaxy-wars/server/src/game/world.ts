@@ -15,6 +15,10 @@ import {
   NEWBIE_PVP_LEVEL,
   STREAK_WINDOW_MS,
   titleOf,
+  RESPEC_COST,
+  SKILLS,
+  skillMods,
+  skillPointsFree,
   type DeathRecap,
   EntKind,
   FACTIONS,
@@ -202,7 +206,7 @@ export class World {
     if (!saved) return null;
     const profile = saved.profile;
     normalizeProfile(profile, userId);
-    const stats = shipStats(profile.ship, profile.loadout);
+    const stats = shipStats(profile.ship, profile.loadout, profile.skills);
     const p: Player = {
       kind: EntKind.Player,
       id: newId(),
@@ -304,7 +308,7 @@ export class World {
   }
 
   canEnter(p: Player, def: SectorDef) {
-    return def.owner === null || def.owner === p.faction;
+    return (def.owner === null || def.owner === p.faction) && p.profile.level >= def.minLevel;
   }
 
   private place(p: Player, s: Sector, x: number, y: number) {
@@ -377,10 +381,11 @@ export class World {
             return;
           }
           if (!this.canDamage(s, p, t)) return;
-          p.rocketReadyAt = this.now + ROCKET_COOLDOWN_MS;
+          const mods = skillMods(p.profile.skills);
+          p.rocketReadyAt = this.now + ROCKET_COOLDOWN_MS * mods.rocketCooldown;
           s.addFx({ k: 'rocket', a: p.id, b: t.id }, p.x, p.y);
           const crit = Math.random() < CRIT_CHANCE;
-          this.damage(s, p, t, ROCKET_DAMAGE * rand(0.9, 1.1) * (crit ? CRIT_MULT : 1), crit);
+          this.damage(s, p, t, ROCKET_DAMAGE * mods.rocketDamage * rand(0.9, 1.1) * (crit ? CRIT_MULT : 1), crit);
         }
         break;
       }
@@ -390,7 +395,8 @@ export class World {
         if (idx < 0) return;
         const dest = SECTORS[s.def.portals[idx].to];
         if (!this.canEnter(p, dest)) {
-          p.sink.send({ t: 'toast', text: `${dest.name} is controlled by the ${FACTIONS[dest.owner!].name}`, kind: 'error' });
+          const why = dest.owner && dest.owner !== p.faction ? `${dest.name} is controlled by the ${FACTIONS[dest.owner].name}` : `${dest.name} requires level ${dest.minLevel}`;
+          p.sink.send({ t: 'toast', text: why, kind: 'error' });
           return;
         }
         p.jumpAt = this.now + JUMP_DELAY_MS;
@@ -465,6 +471,26 @@ export class World {
         p.sink.send({ t: 'toast', text: `Thanks — ${name} has been reported to the moderators`, kind: 'info' });
         break;
       }
+      case 'skill': {
+        const def = SKILLS.find((k) => k.id === msg.id);
+        const pr = p.profile;
+        if (!def || (pr.skills[def.id] ?? 0) >= def.max || skillPointsFree(pr.level, pr.skills) <= 0) return;
+        pr.skills[def.id] = (pr.skills[def.id] ?? 0) + 1;
+        this.refreshStats(p);
+        p.sink.send({ t: 'pilot', pilot: pr });
+        break;
+      }
+      case 'respec': {
+        const pr = p.profile;
+        if (!Object.keys(pr.skills).length) return;
+        if (this.inCombat(p)) return void p.sink.send({ t: 'toast', text: "Can't reset skills during combat", kind: 'error' });
+        if (!this.pay(p, RESPEC_COST.price, RESPEC_COST.currency)) return;
+        pr.skills = {};
+        this.refreshStats(p);
+        p.sink.send({ t: 'toast', text: 'Skill points refunded', kind: 'info' });
+        p.sink.send({ t: 'pilot', pilot: pr });
+        break;
+      }
       case 'tutorial':
         if (p.profile.tutorial >= 0) {
           p.profile.tutorial = -1;
@@ -499,6 +525,7 @@ export class World {
     } else {
       const item = ITEMS[itemId];
       if (!item) return;
+      if (p.profile.level < item.minLevel) return void p.sink.send({ t: 'toast', text: `${item.name} requires level ${item.minLevel}`, kind: 'error' });
       if (!this.pay(p, item.price * qty, item.currency)) return;
       p.profile.items[item.id] = (p.profile.items[item.id] ?? 0) + qty;
       // auto-equip into free slots
@@ -518,6 +545,7 @@ export class World {
     if (!ship) return;
     if (this.inCombat(p)) return void p.sink.send({ t: 'toast', text: "Can't switch ships during combat", kind: 'error' });
     if (!p.profile.ownedShips.includes(ship.id)) {
+      if (p.profile.level < ship.minLevel) return void p.sink.send({ t: 'toast', text: `${ship.name} requires level ${ship.minLevel}`, kind: 'error' });
       if (!this.pay(p, ship.price, ship.currency)) return;
       p.profile.ownedShips.push(ship.id);
       p.sink.send({ t: 'toast', text: `${ship.name} added to your hangar`, kind: 'reward' });
@@ -529,7 +557,7 @@ export class World {
   }
 
   private refreshStats(p: Player, full = false) {
-    const st = shipStats(p.profile.ship, p.profile.loadout);
+    const st = shipStats(p.profile.ship, p.profile.loadout, p.profile.skills);
     const hullPct = p.hull / p.maxHull;
     p.maxHull = st.maxHull;
     p.maxShield = st.maxShield;
@@ -609,9 +637,10 @@ export class World {
         const m = v.elite ? ELITE_REWARD_MULT : 1;
         const streak = this.streak(best);
         const bonus = 1 + Math.min(0.5, (streak - 1) * 0.1);
+        const sk = skillMods(best.profile.skills);
         const name = (v.elite ? 'Elite ' : '') + v.def.name;
         this.track(best, { k: 'kill', npc: v.def.id, elite: v.elite });
-        this.reward(best, v.def.xp * m, Math.round(v.def.credits * m * bonus), v.def.aether * m, 0, `${name} destroyed`, v.x, v.y);
+        this.reward(best, v.def.xp * m, Math.round(v.def.credits * m * bonus * sk.credits), Math.round(v.def.aether * m * sk.aether), 0, `${name} destroyed`, v.x, v.y);
       }
       const type = v.def.id;
       s.respawns.push({ at: this.now + (v.def.id === 'hydra' ? 120000 : rand(8000, 15000)), spawn: () => s.spawnNpc(type) });
@@ -647,8 +676,13 @@ export class World {
     p.sink.send({ t: 'toast', text: `${label}  ${parts.join('  ')}`, kind: 'reward' });
     const lvl = levelForXp(pr.xp);
     if (lvl > pr.level) {
+      const gained = lvl - pr.level;
       pr.level = lvl;
-      p.sink.send({ t: 'toast', text: `LEVEL UP! You are now level ${lvl}`, kind: 'level' });
+      p.sink.send({ t: 'toast', text: `LEVEL UP! Level ${lvl} · +${gained} skill point${gained > 1 ? 's' : ''}`, kind: 'level' });
+      const unlocks = [...Object.values(SHIPS), ...Object.values(ITEMS)].filter((x) => x.minLevel > lvl - gained && x.minLevel <= lvl).map((x) => x.name);
+      for (const sec of Object.values(SECTORS)) if (sec.minLevel > lvl - gained && sec.minLevel <= lvl && (!sec.owner || sec.owner === p.faction)) unlocks.push(sec.name);
+      if (unlocks.length) p.sink.send({ t: 'toast', text: `Unlocked: ${unlocks.join(', ')}`, kind: 'achievement' });
+      this.refreshStats(p);
       checkAchievements(this.ctx(p));
     }
     p.sink.send({ t: 'pilot', pilot: pr });
@@ -743,8 +777,9 @@ export class World {
 
   private regen(e: Ship) {
     const since = this.now - e.lastDamagedAt;
-    if (since > SHIELD_REGEN_DELAY_MS && e.shield < e.maxShield) e.shield = Math.min(e.maxShield, e.shield + e.maxShield * SHIELD_REGEN_PCT * DT);
-    if (since > HULL_REPAIR_DELAY_MS && e.hull < e.maxHull) e.hull = Math.min(e.maxHull, e.hull + e.maxHull * HULL_REPAIR_PCT * DT);
+    const k = e.kind === EntKind.Player ? skillMods(e.profile.skills).regen : 1;
+    if (since > SHIELD_REGEN_DELAY_MS && e.shield < e.maxShield) e.shield = Math.min(e.maxShield, e.shield + e.maxShield * SHIELD_REGEN_PCT * k * DT);
+    if (since > HULL_REPAIR_DELAY_MS && e.hull < e.maxHull) e.hull = Math.min(e.maxHull, e.hull + e.maxHull * HULL_REPAIR_PCT * k * DT);
   }
 
   private tickSector(s: Sector) {

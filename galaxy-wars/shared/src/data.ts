@@ -50,16 +50,18 @@ export interface ShipDef {
   laserSlots: number;
   genSlots: number;
   speed: number;
+  /** pilot level required to buy */
+  minLevel: number;
   /** visual scale for renderer */
   size: number;
   desc: string;
 }
 
 export const SHIPS: Record<string, ShipDef> = {
-  sparrow: { id: 'sparrow', name: 'Sparrow', price: 0, currency: 'credits', hull: 4000, laserSlots: 1, genSlots: 1, speed: 320, size: 34, desc: 'Nimble starter scout.' },
-  falcon: { id: 'falcon', name: 'Falcon', price: 25000, currency: 'credits', hull: 12000, laserSlots: 3, genSlots: 3, speed: 300, size: 42, desc: 'Reliable frontline fighter.' },
-  phantom: { id: 'phantom', name: 'Phantom', price: 5000, currency: 'aether', hull: 20000, laserSlots: 5, genSlots: 4, speed: 345, size: 46, desc: 'Fast striker with a deadly bite.' },
-  warden: { id: 'warden', name: 'Warden', price: 20000, currency: 'aether', hull: 48000, laserSlots: 8, genSlots: 8, speed: 270, size: 60, desc: 'Flagship-class battle cruiser.' },
+  sparrow: { id: 'sparrow', name: 'Sparrow', price: 0, currency: 'credits', hull: 4000, laserSlots: 1, genSlots: 1, speed: 320, minLevel: 1, size: 34, desc: 'Nimble starter scout.' },
+  falcon: { id: 'falcon', name: 'Falcon', price: 25000, currency: 'credits', hull: 12000, laserSlots: 3, genSlots: 3, speed: 300, minLevel: 3, size: 42, desc: 'Reliable frontline fighter.' },
+  phantom: { id: 'phantom', name: 'Phantom', price: 5000, currency: 'aether', hull: 20000, laserSlots: 5, genSlots: 4, speed: 345, minLevel: 6, size: 46, desc: 'Fast striker with a deadly bite.' },
+  warden: { id: 'warden', name: 'Warden', price: 20000, currency: 'aether', hull: 48000, laserSlots: 8, genSlots: 8, speed: 270, minLevel: 10, size: 60, desc: 'Flagship-class battle cruiser.' },
 };
 export const SHIP_IDS = Object.keys(SHIPS);
 
@@ -72,15 +74,16 @@ export interface ItemDef {
   currency: Currency;
   /** damage per shot for lasers, shield points for gens */
   value: number;
+  minLevel: number;
   desc: string;
 }
 
 export const ITEMS: Record<string, ItemDef> = {
-  pl1: { id: 'pl1', kind: 'laser', name: 'PL-1 Pulse Laser', price: 2000, currency: 'credits', value: 80, desc: '80 dmg / shot' },
-  pl2: { id: 'pl2', kind: 'laser', name: 'PL-2 Pulse Laser', price: 12000, currency: 'credits', value: 120, desc: '120 dmg / shot' },
-  pl3: { id: 'pl3', kind: 'laser', name: 'PL-3 Prism Laser', price: 1500, currency: 'aether', value: 170, desc: '170 dmg / shot' },
-  sg1: { id: 'sg1', kind: 'gen', name: 'SG-1 Shield Gen', price: 4000, currency: 'credits', value: 2000, desc: '+2,000 shield' },
-  sg2: { id: 'sg2', kind: 'gen', name: 'SG-2 Shield Gen', price: 1800, currency: 'aether', value: 4500, desc: '+4,500 shield' },
+  pl1: { id: 'pl1', kind: 'laser', name: 'PL-1 Pulse Laser', price: 2000, currency: 'credits', value: 80, minLevel: 1, desc: '80 dmg / shot' },
+  pl2: { id: 'pl2', kind: 'laser', name: 'PL-2 Pulse Laser', price: 12000, currency: 'credits', value: 120, minLevel: 4, desc: '120 dmg / shot' },
+  pl3: { id: 'pl3', kind: 'laser', name: 'PL-3 Prism Laser', price: 1500, currency: 'aether', value: 170, minLevel: 7, desc: '170 dmg / shot' },
+  sg1: { id: 'sg1', kind: 'gen', name: 'SG-1 Shield Gen', price: 4000, currency: 'credits', value: 2000, minLevel: 1, desc: '+2,000 shield' },
+  sg2: { id: 'sg2', kind: 'gen', name: 'SG-2 Shield Gen', price: 1800, currency: 'aether', value: 4500, minLevel: 5, desc: '+4,500 shield' },
 };
 export const ITEM_IDS = Object.keys(ITEMS);
 
@@ -140,6 +143,8 @@ export interface SectorDef {
   name: string;
   owner: FactionId | null;
   pvp: boolean;
+  /** pilot level required to enter */
+  minLevel: number;
   width: number;
   height: number;
   base: { x: number; y: number } | null;
@@ -160,6 +165,7 @@ function home(id: string, name: string, owner: FactionId, tint: number, tint2: n
     name,
     owner,
     pvp: true, // enemies who sneak in can be fought, except in the safe zone
+    minLevel: 1,
     width: W,
     height: H,
     base: { x: 900, y: 900 },
@@ -184,6 +190,7 @@ export const SECTORS: Record<string, SectorDef> = {
     name: 'The Rift',
     owner: null,
     pvp: true,
+    minLevel: 4,
     width: W,
     height: H,
     base: null,

@@ -10,6 +10,7 @@ import {
   SHIPS,
   SHIP_IDS,
   STREAK_REWARDS,
+  skillPointsFree,
   TUTORIAL,
   formatNum,
   xpForLevel,
@@ -43,7 +44,7 @@ export function recommendUpgrade(p: PilotProfile): { label: string; tab: 'shop' 
   const can = (price: number, cur: 'credits' | 'aether') => p[cur] >= price;
   const order = SHIP_IDS;
   const nextShip = order.slice(order.indexOf(p.ship) + 1).find((id) => !p.ownedShips.includes(id));
-  if (nextShip && can(SHIPS[nextShip].price, SHIPS[nextShip].currency)) return { label: `${SHIPS[nextShip].name} ship`, tab: 'hangar' };
+  if (nextShip && p.level >= SHIPS[nextShip].minLevel && can(SHIPS[nextShip].price, SHIPS[nextShip].currency)) return { label: `${SHIPS[nextShip].name} ship`, tab: 'hangar' };
   const owned = (id: string) => p.items[id] ?? 0;
   const free = (kind: 'laser' | 'gen') => (kind === 'laser' ? ship.laserSlots - p.loadout.lasers.length : ship.genSlots - p.loadout.gens.length);
   for (const kind of ['gen', 'laser'] as const) {
@@ -53,7 +54,7 @@ export function recommendUpgrade(p: PilotProfile): { label: string; tab: 'shop' 
     if (free(kind) > 0 && spare) return { label: `Equip ${spare.name}`, tab: 'hangar' };
     if (free(kind) > 0) {
       const best = Object.values(ITEMS)
-        .filter((it) => it.kind === kind && can(it.price, it.currency))
+        .filter((it) => it.kind === kind && p.level >= it.minLevel && can(it.price, it.currency))
         .sort((a, b) => b.value - a.value)[0];
       if (best) return { label: best.name, tab: 'shop' };
     }
@@ -346,8 +347,9 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
     const claimable = p.daily.missions.some((m) => !m.claimed && m.progress >= m.target);
     const rec = recommendUpgrade(p);
     const tutBuy = step?.id === 'buy';
-    q('.btn-menu .badge').classList.toggle('hidden', !(claimable || rec || tutBuy));
-    q('.btn-menu').classList.toggle('pulse', claimable || tutBuy);
+    const points = skillPointsFree(p.level, p.skills) > 0;
+    q('.btn-menu .badge').classList.toggle('hidden', !(claimable || rec || tutBuy || points));
+    q('.btn-menu').classList.toggle('pulse', claimable || tutBuy || points);
     pill.classList.toggle('hidden', !rec || p.tutorial >= 0);
     if (rec) {
       pill.textContent = `⬆ Upgrade ready: ${rec.label}`;

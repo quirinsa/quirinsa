@@ -385,3 +385,22 @@ input { font: inherit; -webkit-user-select: text; user-select: text; }
 .action-sheet { width: min(320px, 90vw); padding: 14px; display: flex; flex-direction: column; gap: 6px; }
 .action-sheet b { text-align: center; margin-bottom: 4px; }
 @media (max-height: 500px) and (orientation: landscape) { .terms { font-size: 11px; } }
+
+/* ---------------------------------------------------------------- skills & locks */
+.tag.lock { color: #ffb36a; letter-spacing: 1px; }
+.ship-card.locked { opacity: 0.55; }
+.ship-card.locked img { filter: grayscale(0.8); }
+.skill-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+.skill-head .sp { font-size: 26px; color: #ffe066; text-shadow: 0 0 12px rgba(255, 224, 102, 0.5); }
+.skill-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px; }
+.skill { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.25); }
+.skill.has { border-color: rgba(79, 240, 255, 0.45); }
+.skill-icon { font-size: 22px; width: 30px; text-align: center; }
+.skill-main { flex: 1; min-width: 0; }
+.skill-main small { display: block; color: var(--muted); font-size: 12px; }
+.pips { display: flex; gap: 3px; margin-top: 5px; }
+.pips i { width: 16px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); }
+.pips i.on { background: linear-gradient(90deg, #3fe6ff, #1a7bff); box-shadow: 0 0 6px rgba(63, 200, 255, 0.6); }
+.btn.plus { min-width: 48px; padding: 8px 10px; font-size: 18px; }
+.btn.plus:disabled { opacity: 0.35; }
+.respec { margin-top: 12px; display: inline-flex; align-items: center; gap: 6px; }

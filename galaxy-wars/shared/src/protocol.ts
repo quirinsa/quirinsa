@@ -30,6 +30,8 @@ export interface PilotProfile {
   streak: { day: string; count: number };
   /** index of the current tutorial step; -1 = finished or skipped */
   tutorial: number;
+  /** skill id -> rank */
+  skills: Record<string, number>;
 }
 
 export interface PilotStats {
@@ -118,7 +120,9 @@ export type ClientMsg =
   | { t: 'reroll'; index: number }
   | { t: 'title'; id: string | null }
   | { t: 'tutorial'; skip: true }
-  | { t: 'report'; name: string; reason: string };
+  | { t: 'report'; name: string; reason: string }
+  | { t: 'skill'; id: string }
+  | { t: 'respec' };
 
 // ---------------- server -> client ----------------
 export type ServerMsg =

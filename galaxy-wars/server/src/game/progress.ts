@@ -38,6 +38,7 @@ export function normalizeProfile(p: PilotProfile, userId: number) {
   for (const k of ['pvpKills', 'elites', 'boxes', 'creditsEarned', 'riftDamage', 'bestStreak'] as const) p.stats[k] ??= 0;
   p.achievements ??= [];
   p.title ??= null;
+  p.skills ??= {};
   p.streak ??= { day: '', count: 0 };
   // existing pilots past level 1 skip the tutorial
   p.tutorial ??= p.level > 1 || p.kills > 0 ? -1 : 0;

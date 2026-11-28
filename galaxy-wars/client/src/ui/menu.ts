@@ -1,4 +1,4 @@
-import { ACHIEVEMENTS, AMMO, AMMO_PACK, FACTIONS, ITEMS, NPCS, SHIPS, SHIP_IDS, STREAK_REWARDS, formatNum, missionLabel, titleOf, type Currency, type FactionId, type Loadout } from '@gw/shared';
+import { RESPEC_COST, SKILLS, skillPointsFree, ACHIEVEMENTS, AMMO, AMMO_PACK, FACTIONS, ITEMS, NPCS, SHIPS, SHIP_IDS, STREAK_REWARDS, formatNum, missionLabel, titleOf, type Currency, type FactionId, type Loadout } from '@gw/shared';
 import { api, legalUrl, serverUrl } from '../api';
 import { emit, on, state } from '../state';
 import type { Net } from '../net';
@@ -8,10 +8,10 @@ import { setSetting, settings as cfg } from '../settings';
 import { sfx } from '../audio';
 import { shipDataUrl } from '../game/textures';
 
-export type Tab = 'missions' | 'hangar' | 'shop' | 'pilots' | 'settings';
+export type Tab = 'missions' | 'skills' | 'hangar' | 'shop' | 'pilots' | 'settings';
 let current: Tab = 'hangar';
 
-const price = (n: number, c: Currency) => h('span', { class: `price ${c}` }, n === 0 ? 'FREE' : formatNum(n));
+const price = (n: number, c: Currency, freeLabel = true) => h('span', { class: `price ${c}` }, n === 0 && freeLabel ? 'FREE' : formatNum(n));
 
 export function openMenu(net: Net, tab?: Tab) {
   if (tab) current = tab;
@@ -30,7 +30,7 @@ export function openMenu(net: Net, tab?: Tab) {
   });
   document.body.append(overlay);
 
-  const labels: Record<Tab, string> = { missions: 'Missions', hangar: 'Hangar', shop: 'Shop', pilots: 'Pilots', settings: 'Settings' };
+  const labels: Record<Tab, string> = { missions: 'Missions', skills: 'Skills', hangar: 'Hangar', shop: 'Shop', pilots: 'Pilots', settings: 'Settings' };
   const render = () => {
     tabs.replaceChildren(
       ...(Object.keys(labels) as Tab[]).map((t) =>
@@ -38,15 +38,18 @@ export function openMenu(net: Net, tab?: Tab) {
           'button',
           { class: `tab ${t === current ? 'active' : ''}`, onclick: () => ((current = t), sfx('tap'), render()) },
           labels[t],
-          t === 'missions' && state.pilot?.daily.missions.some((m) => !m.claimed && m.progress >= m.target) ? h('i', { class: 'dot' }) : null,
+          (t === 'missions' && state.pilot?.daily.missions.some((m) => !m.claimed && m.progress >= m.target)) ||
+            (t === 'skills' && state.pilot && skillPointsFree(state.pilot.level, state.pilot.skills) > 0)
+            ? h('i', { class: 'dot' })
+            : null,
         ),
       ),
     );
     const p = state.pilot;
-    if (p) wallet.replaceChildren(price(p.credits, 'credits'), price(p.aether, 'aether'));
+    if (p) wallet.replaceChildren(price(p.credits, 'credits', false), price(p.aether, 'aether', false));
     const scroll = body.scrollTop;
     body.replaceChildren(
-      current === 'missions' ? missions(net) : current === 'hangar' ? hangar(net) : current === 'shop' ? shop(net) : current === 'pilots' ? pilots() : settings(destroy),
+      current === 'missions' ? missions(net) : current === 'skills' ? skills(net) : current === 'hangar' ? hangar(net) : current === 'shop' ? shop(net) : current === 'pilots' ? pilots() : settings(destroy),
     );
     body.scrollTop = scroll;
   };
@@ -70,13 +73,15 @@ function hangar(net: Net) {
     ...SHIP_IDS.map((id) => {
       const s = SHIPS[id];
       const owned = p.ownedShips.includes(id);
+      const locked = !owned && p.level < s.minLevel;
       const active = p.ship === id;
       return h(
         'button',
         {
-          class: `ship-card ${active ? 'active' : ''} ${owned ? 'owned' : ''}`,
+          class: `ship-card ${active ? 'active' : ''} ${owned ? 'owned' : ''} ${locked ? 'locked' : ''}`,
           onclick: () => {
             if (active) return;
+            if (locked) return;
             if (!owned && !confirm(`Buy ${s.name} for ${formatNum(s.price)} ${s.currency}?`)) return;
             net.send({ t: 'ship', id });
           },
@@ -84,7 +89,13 @@ function hangar(net: Net) {
         h('img', { src: shipPreview(id, p.faction), alt: '' }),
         h('b', {}, s.name),
         h('small', {}, `${formatNum(s.hull)} HP · ${s.laserSlots}L/${s.genSlots}G · ${s.speed} spd`),
-        active ? h('span', { class: 'tag' }, 'ACTIVE') : owned ? h('span', { class: 'tag ghost' }, 'SWITCH') : price(s.price, s.currency),
+        active
+          ? h('span', { class: 'tag' }, 'ACTIVE')
+          : owned
+            ? h('span', { class: 'tag ghost' }, 'SWITCH')
+            : locked
+              ? h('span', { class: 'tag lock' }, `🔒 LEVEL ${s.minLevel}`)
+              : price(s.price, s.currency),
       );
     }),
   );
@@ -150,12 +161,15 @@ function hangar(net: Net) {
 }
 
 function shop(net: Net) {
-  const row = (name: string, desc: string, cost: number, cur: Currency, item: string, qty = 1) =>
+  const lvl = state.pilot!.level;
+  const row = (name: string, desc: string, cost: number, cur: Currency, item: string, qty = 1, minLevel = 1) =>
     h(
       'div',
       { class: 'shop-item' },
       h('div', {}, h('b', {}, name), h('small', {}, desc)),
-      h('button', { class: 'btn buy', onclick: () => net.send({ t: 'buy', item, qty }) }, price(cost, cur)),
+      lvl < minLevel
+        ? h('span', { class: 'tag lock' }, `🔒 LEVEL ${minLevel}`)
+        : h('button', { class: 'btn buy', onclick: () => net.send({ t: 'buy', item, qty }) }, price(cost, cur)),
     );
   return h(
     'div',
@@ -163,11 +177,11 @@ function shop(net: Net) {
     h('h3', {}, 'Lasers'),
     ...Object.values(ITEMS)
       .filter((i) => i.kind === 'laser')
-      .map((i) => row(i.name, i.desc, i.price, i.currency, i.id)),
+      .map((i) => row(i.name, i.desc, i.price, i.currency, i.id, 1, i.minLevel)),
     h('h3', {}, 'Shield generators'),
     ...Object.values(ITEMS)
       .filter((i) => i.kind === 'gen')
-      .map((i) => row(i.name, i.desc, i.price, i.currency, i.id)),
+      .map((i) => row(i.name, i.desc, i.price, i.currency, i.id, 1, i.minLevel)),
     h('h3', {}, 'Ammunition'),
     ...(['x2', 'x3'] as const).map((a) =>
       row(`${AMMO[a].name} ×${AMMO_PACK}`, `${AMMO[a].mult}× laser damage · you have ${formatNum(state.pilot?.ammo[a] ?? 0)}`, AMMO[a].packPrice, AMMO[a].currency, a),
@@ -202,6 +216,53 @@ function pilots() {
     })
     .catch((e) => box.replaceChildren(h('p', { class: 'hint' }, e.message)));
   return box;
+}
+
+function skills(net: Net) {
+  const p = state.pilot!;
+  const free = skillPointsFree(p.level, p.skills);
+  return h(
+    'div',
+    { class: 'skills' },
+    h(
+      'div',
+      { class: 'skill-head' },
+      h('div', {}, h('b', { class: 'sp' }, String(free)), h('span', {}, free === 1 ? ' skill point available' : ' skill points available')),
+      h('small', { class: 'hint' }, 'You earn 1 point every level.'),
+    ),
+    h(
+      'div',
+      { class: 'skill-grid' },
+      ...SKILLS.map((k) => {
+        const rank = p.skills[k.id] ?? 0;
+        const maxed = rank >= k.max;
+        return h(
+          'div',
+          { class: `skill ${rank ? 'has' : ''}` },
+          h('div', { class: 'skill-icon' }, k.icon),
+          h(
+            'div',
+            { class: 'skill-main' },
+            h('b', {}, k.name),
+            h('small', {}, rank ? k.desc(rank) : k.desc(1).replace(/^/, 'Next: ')),
+            h('div', { class: 'pips' }, ...Array.from({ length: k.max }, (_, i) => h('i', { class: i < rank ? 'on' : '' }))),
+          ),
+          h('button', { class: 'btn primary plus', disabled: maxed || free <= 0, onclick: () => net.send({ t: 'skill', id: k.id }) }, maxed ? 'MAX' : '+'),
+        );
+      }),
+    ),
+    Object.keys(p.skills).length
+      ? h(
+          'button',
+          {
+            class: 'btn ghost respec',
+            onclick: () => confirm(`Reset all skill points for ${RESPEC_COST.price} aether?`) && net.send({ t: 'respec' }),
+          },
+          'Reset skills  ',
+          price(RESPEC_COST.price, RESPEC_COST.currency),
+        )
+      : null,
+  );
 }
 
 function missions(net: Net) {

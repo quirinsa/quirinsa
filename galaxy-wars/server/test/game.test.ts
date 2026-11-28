@@ -124,6 +124,41 @@ describe('server', () => {
     c.ws.close();
   });
 
+  it('gates ships and sectors by level and spends skill points', async () => {
+    const r = await post('/api/register', { username: 'Skiller', password: 'secret1', faction: 'nova', acceptTerms: true });
+    const c = connect(r.body.token);
+    await c.open;
+    const w = await c.waitFor('welcome');
+    const p = srv.world.online.get(w.pilot.id)!;
+    p.profile.credits = 100000;
+    c.send({ t: 'ship', id: 'falcon' });
+    await c.waitFor('toast', (m) => m.text.includes('requires level 3'));
+    expect(p.profile.ownedShips).not.toContain('falcon');
+    expect(srv.world.canEnter(p, srv.world.sectors.get('rift')!.def)).toBe(false);
+
+    // level 3 → 2 skill points
+    p.profile.level = 3;
+    const before = p.laserDamage;
+    c.send({ t: 'skill', id: 'gunnery' });
+    c.send({ t: 'skill', id: 'gunnery' });
+    c.send({ t: 'skill', id: 'gunnery' }); // no points left
+    await c.waitFor('pilot', (m) => m.pilot.skills.gunnery === 2);
+    await new Promise((ok) => setTimeout(ok, 100));
+    expect(p.profile.skills.gunnery).toBe(2);
+    expect(p.laserDamage).toBeGreaterThan(before);
+
+    c.send({ t: 'ship', id: 'falcon' });
+    await c.waitFor('pilot', (m) => m.pilot.ship === 'falcon');
+
+    p.profile.aether = 500;
+    p.lastDamagedAt = 0;
+    p.lastDealtAt = 0;
+    c.send({ t: 'respec' });
+    await c.waitFor('pilot', (m) => Object.keys(m.pilot.skills).length === 0);
+    expect(p.profile.aether).toBe(400);
+    c.ws.close();
+  });
+
   it('blocks same-faction PvP but allows cross-faction outside safe zones', async () => {
     const a = await post('/api/register', { username: 'Red1', password: 'secret1', faction: 'vex', acceptTerms: true });
     const b = await post('/api/register', { username: 'Blue1', password: 'secret1', faction: 'nova', acceptTerms: true });

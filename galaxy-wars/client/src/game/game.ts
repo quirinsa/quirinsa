@@ -33,7 +33,7 @@ export function threat(npcId: string, elite: boolean): { color: string; skull: b
   const def = NPCS[npcId];
   const p = state.pilot;
   if (!def || !p) return { color: '#ff8a8a', skull: false };
-  const st = shipStats(p.ship, p.loadout);
+  const st = shipStats(p.ship, p.loadout, p.skills);
   const mine = (st.maxHull + st.maxShield) * Math.max(30, st.laserDamage);
   const k = elite ? 2 : 1;
   const theirs = (def.hull + def.shield) * k * def.damage * k;

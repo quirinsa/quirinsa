@@ -69,7 +69,7 @@ mechanics we implement in our own way. We don't copy content, names or art from 
 - [ ] **PR-5** More ammo and ordnance: armor-piercing, shield-drain, EMP (drops targets), mines, smart bombs, AoE rockets
 - [ ] **PR-6** Item upgrade levels (+1 to +16) with rising cost and failure chance; protection scrolls
 - [ ] **PR-7** **Ore & crafting**: mine asteroids → refine at your station's Forge (timed production queue) → craft ammo or upgrade materials
-- [ ] **PR-8** Pilot skill tree (skill points per level): damage, shields, speed, loot luck, honor bonus
+- [x] **PR-8** Pilot skill tree (skill points per level): damage, shields, hull, speed, regen, rockets, credits, aether — plus level gates for ships, gear and The Rift
 - [ ] **PR-9** Military ranks from combined XP, honor and kills, with an insignia shown on your nameplate
 - [ ] **PR-10** More sectors: a 2nd and 3rd sector per faction (PvE gating by level), plus a neutral trade hub with no PvP
 - [ ] **PR-11** Quest chains with story text per faction (lore, recurring characters)

@@ -145,6 +145,17 @@ Level *n* needs `10,000 × (2^(n−1) − 1)` XP: level 2 at 10k, level 3 at 30k
 on. The level cap for the MVP is 20. Honor comes from PvP kills (+100 per kill) and appears on the
 leaderboard.
 
+
+**What a level gives you (v0.2+):**
+- **Unlocks:** Falcon at level 3, Phantom at level 6, Warden at level 10. PL-2 at level 4, PL-3 at level 7,
+  SG-2 at level 5. The Rift opens at level 4. You buy items with currency, but your level must be high
+  enough first.
+- **Skill points:** 1 per level after level 1. They go into 8 skills: Gunnery (+5% damage per rank),
+  Shield Tuning (+6% shield), Hull Plating (+6% hull), Engines (+3% speed), Repair Drones (+30% regen),
+  Ordnance (+12% rocket damage, −8% cooldown), Salvage (+6% kill credits) and Fortune (+6% kill aether).
+  Resetting all skills costs 100 aether.
+- **Other effects:** harder daily missions, rookie PvP protection ending after level 3, achievements, and
+  leaderboard rank.
 ## 7. Mobile UX
 
 | Area | Element |

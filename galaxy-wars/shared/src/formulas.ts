@@ -1,4 +1,5 @@
 import { ITEMS, MAX_LEVEL, SHIPS, SHIELD_ABSORB } from './data';
+import { skillMods } from './skills';
 import type { Loadout, PilotProfile } from './protocol';
 
 /** Total XP required to reach `level`. Level 1 = 0, level 2 = 10k, level 3 = 30k ... */
@@ -12,13 +13,20 @@ export function levelForXp(xp: number): number {
   return lvl;
 }
 
-export function shipStats(shipId: string, loadout: Loadout) {
+export function shipStats(shipId: string, loadout: Loadout, skills?: Record<string, number>) {
+  const m = skillMods(skills);
   const ship = SHIPS[shipId] ?? SHIPS.sparrow;
   const lasers = loadout.lasers.slice(0, ship.laserSlots);
   const gens = loadout.gens.slice(0, ship.genSlots);
   const laserDamage = lasers.reduce((s, id) => s + (ITEMS[id]?.kind === 'laser' ? ITEMS[id].value : 0), 0);
   const maxShield = gens.reduce((s, id) => s + (ITEMS[id]?.kind === 'gen' ? ITEMS[id].value : 0), 0);
-  return { maxHull: ship.hull, maxShield, laserDamage, speed: ship.speed, laserCount: lasers.length };
+  return {
+    maxHull: Math.round(ship.hull * m.hull),
+    maxShield: Math.round(maxShield * m.shield),
+    laserDamage: Math.round(laserDamage * m.damage),
+    speed: Math.round(ship.speed * m.speed),
+    laserCount: lasers.length,
+  };
 }
 
 /** Apply damage to a shield/hull pair. Returns the new values. */
