@@ -21,6 +21,7 @@ import {
   type ServerMsg,
 } from '@gw/shared';
 import { Tex } from './textures';
+import { frameFor, spriteSet, type SpriteSet } from './sprites';
 import { emit, state } from '../state';
 import type { Net } from '../net';
 import { haptic } from '../haptics';
@@ -79,6 +80,9 @@ class EntView {
   size: number;
   shieldFlash = 0;
   lastHp = 100;
+  /** pre-rendered rotation frames, if art exists for this ship/NPC */
+  sheet: SpriteSet | null = null;
+  accent?: Sprite;
 
   constructor(public def: EntDef, isMe: boolean) {
     let tex: Texture;
@@ -96,9 +100,16 @@ class EntView {
     this.size = size;
     this.x = def.x;
     this.y = def.y;
-    this.sprite = new Sprite(tex);
+    this.sheet = def.k === EntKind.Player ? spriteSet('ships', def.t) : def.k === EntKind.Npc ? spriteSet('npcs', def.t) : null;
+    this.sprite = new Sprite(this.sheet ? this.sheet.frames[0] : tex);
     this.sprite.anchor.set(0.5);
-    this.sprite.width = this.sprite.height = size;
+    this.sprite.width = this.sprite.height = size * (this.sheet?.scale ?? 1);
+    if (this.sheet?.accent && def.k === EntKind.Player) {
+      this.accent = new Sprite(this.sheet.accent[0]);
+      this.accent.anchor.set(0.5);
+      this.accent.tint = FACTIONS[def.f ?? 'nova'].color;
+      this.accent.width = this.accent.height = this.sprite.width;
+    }
 
     if (def.k !== EntKind.Box) {
       const color = def.k === EntKind.Player ? FACTIONS[def.f ?? 'nova'].color : NPCS[def.t]?.color ?? 0xff4444;
@@ -141,6 +152,7 @@ class EntView {
       this.root.addChild(this.label, this.bars);
     }
     this.body.addChild(this.sprite);
+    if (this.accent) this.body.addChild(this.accent);
     this.root.addChildAt(this.body, 0);
   }
 
@@ -1011,7 +1023,13 @@ export class Game {
         v.sprite.scale.set((v.size / 96) * (1 + Math.sin(performance.now() / 250 + v.def.i) * 0.08));
         continue;
       }
-      v.body.rotation = v.a;
+      if (v.sheet) {
+        // pre-rendered art: pick the frame for this heading instead of rotating the sprite
+        const fi = frameFor(v.sheet, v.a);
+        v.sprite.texture = v.sheet.frames[fi];
+        if (v.accent && v.sheet.accent) v.accent.texture = v.sheet.accent[fi];
+        v.body.rotation = 0;
+      } else v.body.rotation = v.a;
       if (v.label) {
         const ls = 0.5 / this.zoom;
         v.label.scale.set(ls);
@@ -1023,7 +1041,10 @@ export class Game {
       const isMoving = v.def.i === state.myId ? Math.hypot(me.destX - me.x, me.destY - me.y) > 2 : moving;
       const boost = (v.flags & FLAG_BOOST) !== 0;
       if (v.engine) {
-        v.engine.x = -v.size * 0.38;
+        if (v.sheet) {
+          v.engine.position.set(-Math.cos(v.a) * v.size * 0.38, -Math.sin(v.a) * v.size * 0.38);
+          v.engine.rotation = v.a;
+        } else v.engine.x = -v.size * 0.38;
         v.engine.alpha = isMoving ? (boost ? 1 : 0.75) : 0.3;
         v.engine.scale.x = v.engine.scale.y * (boost ? 2.2 : isMoving ? 1.4 : 1);
       }

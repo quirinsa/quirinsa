@@ -6,6 +6,7 @@ import { mountHud } from './ui/hud';
 import { authScreen } from './ui/auth';
 import { on, state } from './state';
 import { setHaptics } from './haptics';
+import { loadSprites } from './game/sprites';
 
 const root = document.getElementById('app')!;
 
@@ -28,7 +29,10 @@ async function boot() {
   await play();
 }
 
+const spritesReady = loadSprites();
+
 async function play() {
+  await spritesReady;
   const stage = document.createElement('div');
   stage.className = 'stage';
   root.append(stage);
