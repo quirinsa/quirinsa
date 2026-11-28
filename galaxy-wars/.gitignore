@@ -6,3 +6,6 @@ dist
 client/ios
 client/android
 .DS_Store
+
+# Auto-generated Claude session log (not committed for now)
+docs/conversation-log.md
