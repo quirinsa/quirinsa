@@ -1,0 +1,9 @@
+{
+  "name": "Galaxy Wars",
+  "short_name": "Galaxy Wars",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#02030a",
+  "theme_color": "#02030a",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

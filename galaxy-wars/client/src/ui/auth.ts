@@ -1,0 +1,104 @@
+import { FACTIONS, FACTION_IDS, type FactionId } from '@gw/shared';
+import { api, defaultServer, serverUrl, setServerUrl, token } from '../api';
+import { shipDataUrl } from '../game/textures';
+import { h } from './dom';
+
+/** Login / enlist screen. Resolves once the player has a valid token. */
+export function authScreen(root: HTMLElement): Promise<void> {
+  return new Promise((done) => {
+    let mode: 'login' | 'register' = 'register';
+    let faction: FactionId = 'nova';
+    try {
+      if (localStorage.getItem('gw.lastName')) mode = 'login';
+    } catch {
+      /* ignore */
+    }
+
+    const el = h('div', { class: 'auth' });
+    root.append(el);
+
+    const render = (error = '') => {
+      const name = h('input', { name: 'username', placeholder: 'Pilot name', autocomplete: 'username', autocapitalize: 'off', maxlength: '16', required: true }) as HTMLInputElement;
+      try {
+        name.value = localStorage.getItem('gw.lastName') ?? '';
+      } catch {
+        /* ignore */
+      }
+      const pass = h('input', { name: 'password', type: 'password', placeholder: 'Password', autocomplete: mode === 'login' ? 'current-password' : 'new-password', required: true, minlength: '6' }) as HTMLInputElement;
+      const server = h('input', { name: 'server', placeholder: defaultServer(), value: serverUrl(), autocapitalize: 'off' }) as HTMLInputElement;
+      const submit = h('button', { class: 'btn primary wide', type: 'submit' }, mode === 'login' ? 'Launch' : 'Enlist & Launch');
+
+      const factions =
+        mode === 'register'
+          ? h(
+              'div',
+              { class: 'factions' },
+              ...FACTION_IDS.map((id) => {
+                const f = FACTIONS[id];
+                return h(
+                  'button',
+                  {
+                    type: 'button',
+                    class: `faction ${id === faction ? 'active' : ''}`,
+                    style: { '--fc': f.css },
+                    onclick: (e: Event) => {
+                      faction = id;
+                      el.querySelectorAll('.faction').forEach((b) => b.classList.toggle('active', b === e.currentTarget));
+                    },
+                  },
+                  h('img', { src: shipDataUrl('falcon', id, 120), alt: '' }),
+                  h('b', {}, f.name),
+                  h('small', {}, f.blurb),
+                );
+              }),
+            )
+          : null;
+
+      const form = h(
+        'form',
+        {
+          class: 'auth-card panel',
+          onsubmit: async (e: Event) => {
+            e.preventDefault();
+            submit.setAttribute('disabled', '');
+            submit.textContent = 'Connecting…';
+            setServerUrl(server.value);
+            try {
+              const res = mode === 'login' ? await api.login(name.value, pass.value) : await api.register(name.value, pass.value, faction);
+              token.set(res.token);
+              try {
+                localStorage.setItem('gw.lastName', res.pilot.name);
+              } catch {
+                /* ignore */
+              }
+              el.classList.add('leaving');
+              setTimeout(() => {
+                el.remove();
+                done();
+              }, 350);
+            } catch (err) {
+              render((err as Error).message);
+            }
+          },
+        },
+        h('div', { class: 'mode' },
+          h('button', { type: 'button', class: mode === 'register' ? 'active' : '', onclick: () => ((mode = 'register'), render()) }, 'Enlist'),
+          h('button', { type: 'button', class: mode === 'login' ? 'active' : '', onclick: () => ((mode = 'login'), render()) }, 'Log in'),
+        ),
+        factions ? h('label', { class: 'lbl' }, 'Choose your faction — this is permanent') : null,
+        factions,
+        name,
+        pass,
+        error ? h('div', { class: 'error' }, error) : null,
+        submit,
+        h('details', { class: 'adv' }, h('summary', {}, 'Server'), server),
+      );
+
+      el.replaceChildren(
+        h('div', { class: 'logo' }, h('h1', {}, 'GALAXY', h('span', {}, 'WARS')), h('p', {}, 'Real-time space combat MMO')),
+        form,
+      );
+    };
+    render();
+  });
+}

@@ -1,0 +1,24 @@
+import type { PilotProfile, SectorInfo, SelfState } from '@gw/shared';
+
+/** Tiny observable store shared by the renderer and the DOM HUD. */
+type Listener = () => void;
+
+export const state = {
+  pilot: null as PilotProfile | null,
+  sector: null as SectorInfo | null,
+  me: null as SelfState | null,
+  myId: -1,
+  dead: false as false | string,
+  ping: 0,
+  connected: false,
+};
+
+const listeners = new Map<string, Set<Listener>>();
+export function on(key: string, fn: Listener) {
+  if (!listeners.has(key)) listeners.set(key, new Set());
+  listeners.get(key)!.add(fn);
+  return () => listeners.get(key)!.delete(fn);
+}
+export function emit(key: string) {
+  listeners.get(key)?.forEach((fn) => fn());
+}

@@ -1,0 +1,226 @@
+# Galaxy Wars — Game & Technical Spec
+
+Status: v0.1 (MVP). Owner: Quirin. Last updated: 2026-11-28.
+
+Galaxy Wars is an original, real-time, top-down space MMO for iOS and Android. It belongs to the
+browser-era "space MMO" genre: you pilot a ship across sectors, fight alien NPCs and pilots
+from rival factions, collect loot and upgrade your ship. All names, factions, ships, enemies, maps
+and art are original to this project.
+
+---
+
+## 1. Pillars
+
+1. **Instant action on a phone.** Log in and you're shooting something within 20 seconds. One-thumb
+   play: tap or hold to fly, tap an enemy to lock it, tap Attack.
+2. **A world you share.** Every sector is one live server instance. Other pilots are real, and so are
+   rival factions.
+3. **A steady upgrade loop.** Kill → credits/XP → better lasers and shields → bigger enemies → better
+   ships.
+4. **Looks great with no art pipeline.** Neon vector look, additive glow, parallax nebulae. Every
+   texture is generated at runtime, so the app stays small and quick to change.
+
+## 2. Core loop
+
+```
+ fly ─► find target ─► lock + fire ─► kill ─► credits / aether / XP / honor
+  ▲                                                         │
+  └──── tougher sector ◄── upgrade ship/lasers/shields ◄────┘
+```
+
+Session length: 3–15 minutes. Bonus boxes give you something to do between fights.
+
+## 3. Factions
+
+Each pilot picks a faction at sign-up. You can't change it. Players in the same faction can't damage
+each other.
+
+| Id | Name | Color | Flavor |
+|---|---|---|---|
+| `solari` | Solari Union | gold `#ffc94a` | Old-money trade empire, sun-forged hulls |
+| `vex` | Vex Collective | magenta `#ff4fa3` | Hive-minded techno-anarchists |
+| `nova` | Nova Dominion | cyan `#4ff0ff` | Militarist frontier republic |
+
+## 4. World
+
+Sectors are 8000 × 5000 units, with portals between them.
+
+| Sector | Owner | PvP | Contents |
+|---|---|---|---|
+| Solari Prime | solari | no PvP near the base | Mites, Skarns, a few Reavers |
+| Vex Hollow | vex | no PvP near the base | same |
+| Nova Reach | nova | no PvP near the base | same |
+| The Rift | contested | **full PvP** | Reavers, Wraiths, Hydra (boss), richer bonus boxes |
+
+- **Home base station:** You spawn and respawn here. A 700-unit **safe zone** around it blocks all
+  player damage, and NPCs won't follow you inside. You can only enter your own faction's home sector,
+  plus the Rift.
+- **Portals:** Fly within 220 units and tap **Jump** (a 1-second warp). Each home sector links to the
+  Rift, and the Rift links back to all three home sectors. A Rift portal only lets you through if it
+  leads to your own home sector.
+- **Bonus boxes:** Fly over one to collect it. Each gives credits, aether or ammo. They respawn.
+
+## 5. Ships & equipment
+
+Ships move in a straight line to a destination at their speed. They face their direction of travel,
+or their target while firing.
+
+| Ship | Price | Hull | Laser slots | Generator slots | Speed |
+|---|---|---|---|---|---|
+| Sparrow | free | 4,000 | 1 | 1 | 320 |
+| Falcon | 25,000 cr | 12,000 | 3 | 3 | 300 |
+| Phantom | 8,000 ae | 20,000 | 5 | 4 | 345 |
+| Warden | 30,000 ae | 48,000 | 8 | 8 | 270 |
+
+| Item | Type | Price | Effect |
+|---|---|---|---|
+| PL-1 Pulse Laser | laser | 2,000 cr | 60 damage per shot |
+| PL-2 Pulse Laser | laser | 12,000 cr | 100 damage per shot |
+| PL-3 Prism Laser | laser | 2,500 ae | 150 damage per shot |
+| SG-1 Shield Gen | generator | 4,000 cr | +2,000 shield |
+| SG-2 Shield Gen | generator | 3,000 ae | +4,500 shield |
+
+**Currencies:** **Credits** (cr) are the soft currency, earned from everything. **Aether** (ae) is
+the hard currency. You earn it slowly in-game, and it's the future in-app purchase.
+
+**Ammo** multiplies laser damage. Each shot uses one round.
+
+| Ammo | Multiplier | Price |
+|---|---|---|
+| x1 | 1× | free, unlimited |
+| x2 | 2× | 1,000 cr per 100 rounds |
+| x3 | 3× | 500 ae per 100 rounds |
+
+New pilots get a Sparrow, 1× PL-1, 1× SG-1, 2,000 credits and 100 rounds of x2.
+
+## 6. Combat
+
+- **Lasers:** Fire automatically at the locked target while Attack is on and the target is within
+  650 units. One volley per second. Volley damage is the sum of the equipped lasers, times the ammo
+  multiplier, times a random factor from 0.85 to 1.15.
+- **Shields:** Absorb 80% of incoming damage until they're empty. After 5 seconds without taking
+  damage, they regenerate 5% of max per second.
+- **Hull repair:** After 10 seconds out of combat, the hull repairs 2% of max per second.
+- **Rocket:** 1,200 damage, range 700, 4-second cooldown.
+- **Boost:** +60% speed for 4 seconds, 18-second cooldown.
+- **Death:** Your ship explodes and you respawn at your home base with full health. You keep your gear.
+  The pilot who killed you earns honor.
+- **PvP rules:** Players can damage each other only if they're in different factions and neither is
+  in a safe zone. Same-faction damage is always off.
+
+### NPCs
+
+| NPC | Hull | Shield | Damage | Speed | Behavior | Reward (XP / cr / ae) |
+|---|---|---|---|---|---|---|
+| Mite | 800 | 400 | 25 | 280 | passive | 400 / 400 / 1 |
+| Skarn | 2,000 | 2,000 | 70 | 300 | passive | 800 / 900 / 2 |
+| Reaver | 8,000 | 4,000 | 170 | 260 | aggressive (450 range) | 3,200 / 3,500 / 8 |
+| Wraith | 12,000 | 8,000 | 260 | 370 | aggressive (550 range) | 6,000 / 7,000 / 14 |
+| Hydra | 60,000 | 30,000 | 520 | 210 | aggressive, boss | 25,000 / 40,000 / 64 |
+
+**AI states:** wander → aggro (when attacked, or when an aggressive NPC sees a player in range) →
+chase (orbit the target at about 300 units and fire once per second) → leash (return after 1,800
+units or when the target is lost). NPCs avoid safe zones.
+
+### Progression
+
+Level *n* needs `10,000 × (2^(n−1) − 1)` XP: level 2 at 10k, level 3 at 30k, level 4 at 70k, and so
+on. The level cap for the MVP is 20. Honor comes from PvP kills (+100 per kill) and appears on the
+leaderboard.
+
+## 7. Mobile UX
+
+| Area | Element |
+|---|---|
+| Top-left | Pilot card: name, level, XP bar, credits, aether |
+| Top-right | Minimap (tap to fly to a point), sector name |
+| Bottom-left | Hull and shield bars, chat button |
+| Bottom-center | Target frame: name, hull and shield |
+| Bottom-right | **Attack** (large), Rocket, Boost, ammo cycle (x1/x2/x3), Jump (only near a portal) |
+| Menu | Hangar (ship and loadout), Shop, Leaderboard, Settings |
+
+- **Fly:** Tap empty space to fly there. Hold and drag to steer continuously.
+- **Lock:** Tap an enemy to lock it. Double-tap to lock and start attacking.
+- **Feel:** Haptics on hits (Capacitor Haptics), screen shake on big hits, floating damage numbers.
+- **Layout:** Landscape and portrait both supported. The camera zoom adapts so the visible world area
+  stays about the same on every device.
+
+## 8. Technical architecture
+
+```
+┌────────────── Phone (iOS / Android) ───────────────┐        ┌──────────── Server (Node 22) ────────────┐
+│ Capacitor shell (WKWebView / Android WebView)      │        │ HTTP: /api/register /api/login /api/me    │
+│  ├─ PixiJS v8 (WebGL) world renderer, 60fps        │  REST  │       /api/leaderboard /health            │
+│  ├─ DOM HUD + menus (crisp, accessible)            │◄──────►│ WS /ws?token=…  20 Hz authoritative tick  │
+│  ├─ Net: WebSocket, snapshot interpolation (100ms) │   WS   │  World ─► Sector[] ─► Entities            │
+│  └─ own-ship prediction + soft reconciliation      │◄──────►│  NPC AI, combat, loot, portals, chat      │
+└────────────────────────────────────────────────────┘        │ SQLite (node:sqlite) users + pilots       │
+          ▲ shared TS package: data tables, protocol,         │ autosave 30s + on disconnect              │
+          └── math, formulas — identical on both ends ───────►└───────────────────────────────────────────┘
+```
+
+**Monorepo** (npm workspaces):
+
+| Package | Role |
+|---|---|
+| `shared/` | Game data (ships, items, NPCs, sectors), protocol types, formulas. No dependencies. |
+| `server/` | Node HTTP + `ws` server and the game simulation. Also serves the built web client. |
+| `client/` | Vite + PixiJS app, Capacitor config for the iOS/Android builds. |
+
+### Networking
+
+- **Authority:** The server is authoritative. The client only sends *intents*: `move`, `target`,
+  `attack`, `ability`, `ammo`, `jump`, `chat`, `buy`, `equip`, `ship`, `respawn`.
+- **Snapshots:** 20 Hz per player, filtered by interest (entities within 2,200 units). Entity
+  definitions go out once, when an entity enters view (`n`). After that, each snapshot carries compact
+  arrays `[id, x, y, angle, hp%, shield%, flags]`, plus gone ids (`g`), effects (`fx`) and own stats
+  (`me`).
+- **Smoothing:** The client renders other entities 100 ms in the past and interpolates between
+  snapshots. Your own ship is predicted locally and corrected softly toward the server position, or
+  snapped if the error is over 250 units.
+- **Format:** JSON for the MVP. It can move to a binary format (e.g. msgpack or a custom DataView) once
+  profiling shows a need.
+
+### Security & anti-cheat (MVP)
+
+- **Passwords:** Hashed with scrypt and a per-user salt.
+- **Auth tokens:** HMAC-SHA256 signed and stateless, valid for 30 days. Set the secret with the
+  `GW_SECRET` environment variable.
+- **Server-side validation:** Range, cooldown, ammo, prices, slot limits and faction rules are all
+  checked on the server. Clients can't set positions directly.
+- **Limits:** Messages are rate-limited per socket, and chat is capped at 140 characters.
+
+### Persistence
+
+| Table | Columns |
+|---|---|
+| `users` | id, username (unique, case-insensitive), pass_hash, salt, faction, created_at |
+| `pilots` | user_id, level, xp, credits, aether, honor, kills, ship, owned_ships (JSON), items (JSON counts), loadout (JSON), ammo (JSON), sector, x, y |
+
+The sector and position are saved, but pilots always respawn at base after a server restart.
+
+### Scaling path (post-MVP)
+
+1. Move sectors to separate worker threads or processes, with a gateway that routes sockets.
+2. Swap SQLite for Postgres behind the existing `db.ts` interface, and add Redis for presence and chat.
+3. Run horizontal shards ("servers"/worlds), as is common in the genre.
+
+## 9. Monetization (post-MVP, designed in)
+
+Aether packs through StoreKit / Play Billing (RevenueCat), a premium membership (+10% XP, auto-repair,
+cosmetic ship skins), and a battle pass. No pay-to-win beyond what the genre accepts: aether buys time,
+not exclusive power.
+
+## 10. Roadmap
+
+| Version | Scope |
+|---|---|
+| **v0.1 MVP (this build)** | Accounts, 4 sectors, 5 NPC types, PvE + PvP, lasers, ammo, rockets, boost, shields, shop, hangar, bonus boxes, chat, leaderboard, persistence, Capacitor config |
+| v0.2 | Drones (orbiting helpers), more ship tiers, ore mining and refining, daily missions, sound and music |
+| v0.3 | Clans with clan chat, faction-wide sector events, galaxy-gate style instanced waves, push notifications |
+| v0.4 | IAP (RevenueCat), cosmetics, battle pass, store release |
+| v1.0 | Sharded worlds, Postgres, anti-cheat telemetry, analytics (GA4/Firebase) |
+
+## 11. Out of scope for the MVP
+
+Audio, drones, clans, quests, trading between players, multiple servers/shards, IAP.

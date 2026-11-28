@@ -1,0 +1,127 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
+import { applyDamage, levelForXp, validateLoadout, xpForLevel, type ServerMsg } from '@gw/shared';
+import { startServer } from '../src/index';
+
+describe('formulas', () => {
+  it('levels', () => {
+    expect(xpForLevel(1)).toBe(0);
+    expect(xpForLevel(2)).toBe(10000);
+    expect(levelForXp(29999)).toBe(2);
+    expect(levelForXp(30000)).toBe(3);
+  });
+  it('shield absorbs 80%', () => {
+    expect(applyDamage(1000, 1000, 100)).toEqual({ hull: 980, shield: 920 });
+    expect(applyDamage(1000, 10, 100)).toEqual({ hull: 910, shield: 0 });
+  });
+  it('validates loadouts against slots and inventory', () => {
+    expect(validateLoadout('sparrow', { lasers: ['pl1'], gens: ['sg1'] }, { pl1: 1, sg1: 1 })).toBe(true);
+    expect(validateLoadout('sparrow', { lasers: ['pl1', 'pl1'], gens: [] }, { pl1: 2 })).toBe(false);
+    expect(validateLoadout('falcon', { lasers: ['pl1', 'pl1'], gens: [] }, { pl1: 1 })).toBe(false);
+    expect(validateLoadout('falcon', { lasers: ['sg1'], gens: [] }, { sg1: 1 })).toBe(false);
+  });
+});
+
+describe('server', () => {
+  let srv: Awaited<ReturnType<typeof startServer>>;
+  let base = '';
+  beforeAll(async () => {
+    srv = await startServer({ port: 0, dbFile: ':memory:', secret: 'test', quiet: true, staticDir: '/nonexistent' });
+    base = `http://127.0.0.1:${srv.port}`;
+  });
+  afterAll(() => srv.close());
+
+  const post = (path: string, body: unknown) =>
+    fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: (await r.json()) as any }));
+
+  function connect(token: string) {
+    const ws = new WebSocket(`ws://127.0.0.1:${srv.port}/ws?token=${token}`);
+    const msgs: ServerMsg[] = [];
+    ws.on('message', (d) => msgs.push(JSON.parse(String(d))));
+    const waitFor = <T extends ServerMsg['t']>(t: T, pred: (m: Extract<ServerMsg, { t: T }>) => boolean = () => true, ms = 4000) =>
+      new Promise<Extract<ServerMsg, { t: T }>>((ok, fail) => {
+        const start = Date.now();
+        const iv = setInterval(() => {
+          const m = msgs.find((x) => x.t === t && pred(x as any));
+          if (m) {
+            clearInterval(iv);
+            ok(m as any);
+          } else if (Date.now() - start > ms) {
+            clearInterval(iv);
+            fail(new Error('timeout waiting for ' + t));
+          }
+        }, 20);
+      });
+    const send = (m: unknown) => ws.send(JSON.stringify(m));
+    return { ws, msgs, waitFor, send, open: new Promise((ok) => ws.on('open', ok)) };
+  }
+
+  it('registers, rejects bad input and logs in', async () => {
+    expect((await post('/api/register', { username: 'x', password: 'secret1', faction: 'nova' })).status).toBe(400);
+    const r = await post('/api/register', { username: 'Ace', password: 'secret1', faction: 'nova' });
+    expect(r.status).toBe(200);
+    expect(r.body.pilot.ship).toBe('sparrow');
+    expect((await post('/api/register', { username: 'ace', password: 'secret1', faction: 'vex' })).status).toBe(409);
+    expect((await post('/api/login', { username: 'ace', password: 'nope!!' })).status).toBe(401);
+    const l = await post('/api/login', { username: 'ACE', password: 'secret1' });
+    expect(l.status).toBe(200);
+    expect(l.body.token).toBeTruthy();
+  });
+
+  it('joins the world, sees NPCs, moves and fights', async () => {
+    const r = await post('/api/register', { username: 'Hunter', password: 'secret1', faction: 'solari' });
+    const c = connect(r.body.token);
+    await c.open;
+    const w = await c.waitFor('welcome');
+    expect(w.sector.id).toBe('solari-prime');
+    const first = await c.waitFor('snap');
+    expect(first.me.safe).toBe(true);
+
+    // teleport the player next to an NPC via the world (test-only shortcut) and attack it
+    const player = srv.world.online.get(w.pilot.id)!;
+    const sector = srv.world.sectorOf(player)!;
+    const npc = [...sector.ents.values()].find((e: any) => e.kind === 1 && e.def.id === 'mite') as any;
+    player.x = player.destX = npc.x + 200;
+    player.y = player.destY = npc.y;
+    npc.hull = 50; npc.shield = 0;
+    await c.waitFor('snap', (m) => !!m.e.find((s) => s[0] === npc.id));
+    c.send({ t: 'target', id: npc.id });
+    c.send({ t: 'attack', on: true });
+    const toast = await c.waitFor('toast', (m) => m.text.includes('Mite destroyed'));
+    expect(toast.kind).toBe('reward');
+    const pilot = await c.waitFor('pilot', (m) => m.pilot.xp >= 400);
+    expect(pilot.pilot.credits).toBeGreaterThan(2000);
+
+    // movement is server-authoritative
+    const before = { x: player.x, y: player.y };
+    c.send({ t: 'move', x: before.x + 500, y: before.y });
+    await new Promise((ok) => setTimeout(ok, 400));
+    expect(player.x).toBeGreaterThan(before.x + 50);
+
+    // shop: buy a laser and verify auto-equip doesn't exceed Sparrow's 1 slot
+    c.send({ t: 'buy', item: 'pl1' });
+    const bought = await c.waitFor('pilot', (m) => m.pilot.items.pl1 === 2);
+    expect(bought.pilot.loadout.lasers.length).toBe(1);
+    c.ws.close();
+  });
+
+  it('blocks same-faction PvP but allows cross-faction outside safe zones', async () => {
+    const a = await post('/api/register', { username: 'Red1', password: 'secret1', faction: 'vex' });
+    const b = await post('/api/register', { username: 'Blue1', password: 'secret1', faction: 'nova' });
+    const ca = connect(a.body.token);
+    const cb = connect(b.body.token);
+    await Promise.all([ca.open, cb.open]);
+    const wa = await ca.waitFor('welcome');
+    const wb = await cb.waitFor('welcome');
+    const pa = srv.world.online.get(wa.pilot.id)!;
+    const pb = srv.world.online.get(wb.pilot.id)!;
+    const rift = srv.world.sectors.get('rift')!;
+    (srv.world as any).place(pa, rift, 4000, 2500);
+    (srv.world as any).place(pb, rift, 4300, 2500);
+    expect(srv.world.canDamage(rift, pa, pb)).toBe(true);
+    pb.faction = 'vex';
+    expect(srv.world.canDamage(rift, pa, pb)).toBe(false);
+    ca.ws.close();
+    cb.ws.close();
+  });
+});
