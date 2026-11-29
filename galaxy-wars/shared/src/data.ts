@@ -70,7 +70,8 @@ export const SHIPS: Record<string, ShipDef> = {
   spectre: { id: 'spectre', name: 'Spectre', price: 9000, currency: 'aether', hull: 22000, laserSlots: 4, genSlots: 4, speed: 360, moduleSlots: 4, minLevel: 8, size: 46, role: 'Stealth', desc: 'Extra module slot for cloak, flares and point defense.' },
   warden: { id: 'warden', name: 'Warden', price: 20000, currency: 'aether', hull: 48000, laserSlots: 8, genSlots: 8, speed: 270, moduleSlots: 3, minLevel: 10, size: 60, role: 'Cruiser', desc: 'Flagship-class battle cruiser.' },
 };
-export const SHIP_IDS = Object.keys(SHIPS);
+/** ordered by unlock level */
+export const SHIP_IDS = Object.keys(SHIPS).sort((a, b) => SHIPS[a].minLevel - SHIPS[b].minLevel);
 
 export type ItemKind = 'laser' | 'gen' | 'module';
 /** visual + behavior family of a gun */

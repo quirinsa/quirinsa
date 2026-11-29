@@ -137,6 +137,21 @@ broken with flares.
 Aegis Booster restores 60% shield. Repair Pulse repairs 35% hull over 5 s. Decoy Flares make incoming
 rockets lose lock. Reavers and the Hydra fire rockets too.
 
+**Part 2 additions:**
+- **Point Defense PD-1/2/3:** a passive module that shoots down the nearest rocket flying at you (one per
+  1.4 / 0.85 / 0.5 s, range 320 / 420 / 520).
+- **Swarm Pod:** fires 6 fast mini-rockets. You can't outrun them, and they overwhelm low-tier point defense.
+- **Cluster Rocket:** splits into 5 unguided bomblets near the target.
+- **Starbreaker Nuke** (formerly the Torpedo): slow and huge, and easy for point defense to shoot down.
+- **Afterdrive A-1/A-2:** passive +10% / +18% speed. The only cost is the slot.
+- **Phase Cloak:** an active module that makes you invisible to enemy pilots and aliens for 15 s. Firing
+  breaks it.
+- **Ship roles:** Sparrow (Scout), Wasp (Interceptor), Falcon (Fighter), Bastion (Tank), Phantom (Striker),
+  Raptor (Gunship), Spectre (Stealth, 4 module slots), Warden (Cruiser).
+
+**Map edge (v0.2.6):** past the sector edge is a radiation zone. It drains 5% of max hull per second for
+every ship and ignores shields. Only the purchasable Radiation Shield buff (10 min) protects.
+
 **Controls:** tapping an enemy only selects it. Attack starts guns, and the rocket button arms rockets.
 "One-tap attack" stays available as a setting.
 
