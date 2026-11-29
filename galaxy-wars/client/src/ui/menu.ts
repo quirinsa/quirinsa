@@ -1,4 +1,4 @@
-import { DAMAGE_TYPE_LABEL, ROCKETS, rocketRange, type ItemDef, RESPEC_COST, SKILLS, skillPointsFree, ACHIEVEMENTS, AMMO, AMMO_PACK, FACTIONS, ITEMS, NPCS, SHIPS, SHIP_IDS, STREAK_REWARDS, formatNum, missionLabel, titleOf, type Currency, type FactionId, type Loadout } from '@gw/shared';
+import { RAD_SHIELD, DAMAGE_TYPE_LABEL, ROCKETS, rocketRange, type ItemDef, RESPEC_COST, SKILLS, skillPointsFree, ACHIEVEMENTS, AMMO, AMMO_PACK, FACTIONS, ITEMS, NPCS, SHIPS, SHIP_IDS, STREAK_REWARDS, formatNum, missionLabel, titleOf, type Currency, type FactionId, type Loadout } from '@gw/shared';
 import { api, legalUrl, serverUrl } from '../api';
 import { emit, on, state } from '../state';
 import type { Net } from '../net';
@@ -53,7 +53,25 @@ export function openMenu(net: Net, tab?: Tab) {
     );
     body.scrollTop = scroll;
   };
-  const off = on('pilot', () => current !== 'pilots' && current !== 'settings' && render());
+  // iOS drops a tap if the button is replaced between touch start and end, so never rebuild the
+  // menu while a finger/mouse is down on it; apply the pending update right after release.
+  let pointerDown = false;
+  let pending = false;
+  overlay.addEventListener('pointerdown', () => (pointerDown = true), true);
+  const release = () => {
+    pointerDown = false;
+    if (pending) {
+      pending = false;
+      setTimeout(render, 0);
+    }
+  };
+  overlay.addEventListener('pointerup', release, true);
+  overlay.addEventListener('pointercancel', release, true);
+  const off = on('pilot', () => {
+    if (current === 'pilots' || current === 'settings') return;
+    if (pointerDown) pending = true;
+    else render();
+  });
   render();
 
   function destroy() {
@@ -232,7 +250,13 @@ function shop(net: Net) {
         ),
       ];
     } else if (shopCat === 'defense') {
-      content = items.filter((i) => i.kind === 'gen').map(itemRow);
+      const left = Math.max(0, (p.radShieldUntil ?? 0) - Date.now());
+      content = [
+        ...items.filter((i) => i.kind === 'gen').map(itemRow),
+        row(RAD_SHIELD.name, 'Temporary buff: no damage in the radiation zone past the sector edge. Normal shields don\'t protect there.', RAD_SHIELD.price, RAD_SHIELD.currency, RAD_SHIELD.id, {
+          owned: left > 0 ? `active · ${Math.ceil(left / 60000)} min left` : undefined,
+        }),
+      ];
     } else if (shopCat === 'modules') {
       content = [h('p', { class: 'hint' }, 'Active modules appear as buttons above your weapons. Each has a cooldown.'), ...items.filter((i) => i.kind === 'module').map(itemRow)];
     } else {
@@ -380,7 +404,21 @@ function missions(net: Net) {
       h('div', { class: 'ach-icon' }, unlocked ? '🏆' : '🔒'),
       h('div', { class: 'ach-main' }, h('b', {}, a.name), h('small', {}, `${a.desc} · title «${a.title}» · +${a.aether} AE`), !unlocked ? h('div', { class: 'mbar' }, h('i', { style: { width: `${(val / a.goal) * 100}%` } })) : null),
       unlocked
-        ? h('button', { class: `btn ${active ? 'primary' : 'ghost'}`, onclick: () => net.send({ t: 'title', id: active ? null : a.id }) }, active ? 'Worn' : 'Wear')
+        ? h(
+            'button',
+            {
+              class: `btn ${active ? 'primary' : 'ghost'}`,
+              onclick: (e: Event) => {
+                const b = e.currentTarget as HTMLButtonElement;
+                // instant feedback, the server confirms with a pilot update
+                b.textContent = active ? 'Removed' : 'Worn ✓';
+                b.className = `btn ${active ? 'ghost' : 'primary'}`;
+                sfx('toggleOn');
+                net.send({ t: 'title', id: active ? null : a.id });
+              },
+            },
+            active ? 'Worn ✓' : 'Wear',
+          )
         : null,
     );
   });

@@ -55,6 +55,8 @@ export interface Player extends ShipBase {
   jumpPortal: number;
   lastDealtAt: number;
   lastChatAt: number;
+  /** radiation damage accumulated for the next damage number */
+  radAccum?: number;
   /** kill timestamps for streaks */
   streakTimes: number[];
   /** recent incoming damage for the death recap */

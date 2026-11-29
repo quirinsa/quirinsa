@@ -61,6 +61,14 @@ mechanics we implement in our own way. We don't copy content, names or art from 
 
 ---
 
+## v0.2.6 — iPhone playtest fixes ✅
+
+From `feedback/2026-11-29-0119-feedback.md`:
+- [x] **FB-1** "Wear" title button: no rebuild of the menu while a finger is down (iOS dropped the tap), instant "Worn ✓" feedback, title shown on the pilot card; menu background no longer lets the HUD shine through; menu tabs get their own scrollable row in portrait
+- [x] **FB-2** Tips no longer cover buttons or hull/shield bars (left column in landscape, below the minimap in portrait, auto-dismiss); compact layout for landscape Safari with address + tab bars; one-time hint to use "Add to Home Screen" for full screen on iOS
+- [x] **FB-3** Map edge: a radiation zone past the edge drains 5% of max hull per second (same for every ship, shields don't help); only a bought, temporary Radiation Shield buff protects
+- [x] **FB-4** Heavier sounds: explosions get a sub-bass thump, distortion and a rumbling tail; pickups sound like an energy charge instead of bright plinks
+
 ## v0.2.5 — Combat feel & arsenal (P0)
 
 Playtest feedback on the demo build: combat is hard to read, the arsenal is thin and the shop is bare-bones.

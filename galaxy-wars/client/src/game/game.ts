@@ -11,6 +11,7 @@ import {
   NPCS,
   PORTAL_RADIUS,
   ROCKETS,
+  BORDER_ZONE,
   SAFE_ZONE_RADIUS,
   SECTORS,
   SHIPS,
@@ -474,7 +475,29 @@ export class Game {
     for (let x = 0; x <= def.width; x += 500) border.moveTo(x, 0).lineTo(x, def.height);
     for (let y = 0; y <= def.height; y += 500) border.moveTo(0, y).lineTo(def.width, y);
     border.stroke({ color: 0x4a6aaa, alpha: 0.06, width: 2 });
-    this.layerStatic.addChild(border);
+    // radiation zone beyond the edge: red haze + hazard stripes
+    const rad = new Graphics();
+    const Z = BORDER_ZONE;
+    const W = def.width;
+    const H = def.height;
+    for (const [x, y, w, h] of [
+      [-Z, -Z, W + 2 * Z, Z],
+      [-Z, H, W + 2 * Z, Z],
+      [-Z, 0, Z, H],
+      [W, 0, Z, H],
+    ])
+      rad.rect(x, y, w, h).fill({ color: 0xff2a3a, alpha: 0.1 });
+    for (let t = -Z; t < W + Z; t += 160) {
+      rad.moveTo(t, -Z).lineTo(t + 80, 0);
+      rad.moveTo(t, H + Z).lineTo(t + 80, H);
+    }
+    for (let t = 0; t < H; t += 160) {
+      rad.moveTo(-Z, t).lineTo(0, t + 80);
+      rad.moveTo(W + Z, t).lineTo(W, t + 80);
+    }
+    rad.stroke({ color: 0xff3a4a, alpha: 0.22, width: 10 });
+    rad.rect(0, 0, W, H).stroke({ color: 0xff3a4a, alpha: 0.7, width: 8 });
+    this.layerStatic.addChild(rad, border);
 
     if (def.base && def.owner) {
       const safe = new Graphics();
@@ -668,8 +691,8 @@ export class Game {
   moveTo(x: number, y: number, marker = true) {
     if (state.dead || !this.sectorDef) return;
     const def = this.sectorDef;
-    this.me.destX = Math.max(30, Math.min(def.width - 30, x));
-    this.me.destY = Math.max(30, Math.min(def.height - 30, y));
+    this.me.destX = Math.max(-BORDER_ZONE + 30, Math.min(def.width + BORDER_ZONE - 30, x));
+    this.me.destY = Math.max(-BORDER_ZONE + 30, Math.min(def.height + BORDER_ZONE - 30, y));
     this.net.send({ t: 'move', x: Math.round(this.me.destX), y: Math.round(this.me.destY) });
     if (marker) {
       this.destMarker.position.set(this.me.destX, this.me.destY);

@@ -11,6 +11,7 @@ import {
   SECTORS,
   SHIPS,
   SHIP_IDS,
+  titleOf,
   STREAK_REWARDS,
   skillPointsFree,
   TUTORIAL,
@@ -76,11 +77,13 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
           <div class="emblem"></div>
           <div class="pilot-meta">
             <div class="pilot-name"></div>
+            <div class="pilot-title hidden"></div>
             <div class="xp"><div class="xp-fill"></div></div>
           </div>
         </div>
         <div class="currency"><span class="cr"></span><span class="ae"></span></div>
       </div>
+      <div class="tip panel hidden"><p></p><button class="btn">Got it</button></div>
       <div class="tutorial panel hidden">
         <div class="tut-head"><span class="tut-step"></span><button class="tut-skip">Skip</button></div>
         <b class="tut-title"></b>
@@ -106,7 +109,7 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
     <button class="upgrade-pill hidden"></button>
     <div class="toasts"></div>
     <div class="safe-badge hidden">SAFE ZONE</div>
-    <div class="tip hidden"><p></p><button class="btn">Got it</button></div>
+    <div class="rad-warning hidden"></div>
     <div class="hud-bottom-left">
       <div class="chat-log"></div>
       <form class="chat-form hidden"><input maxlength="140" placeholder="Say something…" enterkeyhint="send" /></form>
@@ -283,12 +286,18 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
   // ---- first-time tips
   const tipEl = q('.tip');
   let tipShowing = false;
+  let tipTimer = 0;
   function tip(key: string, text: string) {
     if (once.has(key) || tipShowing) return;
     once.mark(key);
     tipShowing = true;
     tipEl.querySelector('p')!.textContent = text;
     tipEl.classList.remove('hidden');
+    clearTimeout(tipTimer);
+    tipTimer = window.setTimeout(() => {
+      tipEl.classList.add('hidden');
+      tipShowing = false;
+    }, 14000);
   }
   tipEl.querySelector('button')!.addEventListener('click', () => {
     tipEl.classList.add('hidden');
@@ -380,6 +389,9 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
     (q('.emblem') as HTMLElement).style.setProperty('--fc', f.css);
     q('.emblem').textContent = String(p.level);
     q('.pilot-name').textContent = p.name;
+    const tt = titleOf(p.title);
+    q('.pilot-title').textContent = tt ? `«${tt}»` : '';
+    q('.pilot-title').classList.toggle('hidden', !tt);
     const lo = xpForLevel(p.level);
     const hi = xpForLevel(p.level + 1);
     (q('.xp-fill') as HTMLElement).style.width = `${Math.min(100, ((p.xp - lo) / (hi - lo)) * 100)}%`;
@@ -432,6 +444,15 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
     q('.act-attack').classList.toggle('armed', me.target !== null);
     q('.act-jump').classList.toggle('hidden', !me.nearPortal);
     q('.safe-badge').classList.toggle('hidden', !me.safe);
+    const rw = q('.rad-warning');
+    rw.classList.toggle('hidden', !me.rad);
+    if (me.rad) {
+      const shielded = me.radShield > 0;
+      rw.classList.toggle('shielded', shielded);
+      rw.textContent = shielded
+        ? `☢ Radiation zone · shield ${Math.floor(me.radShield / 60000)}:${String(Math.floor(me.radShield / 1000) % 60).padStart(2, '0')}`
+        : '☢ RADIATION ZONE — losing 5% hull per second. Fly back!';
+    }
     (q('.act-rocket .cd') as HTMLElement).style.setProperty('--p', String(me.rocketCdMax ? me.rocketCd / me.rocketCdMax : 0));
     const rk = ROCKETS[me.rocketType];
     const rocketBtn = q('.act-rocket') as HTMLElement;
@@ -494,6 +515,10 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
   renderPilot();
   renderSector();
   renderSettings();
+  // iOS Safari shows its address/tab bars; a home-screen web app (or the native app) runs full screen
+  const isIos = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const standalone = (navigator as any).standalone === true || matchMedia('(display-mode: standalone)').matches || !!(window as any).Capacitor?.isNativePlatform?.();
+  if (isIos && !standalone) setTimeout(() => tip('ios-fullscreen', 'Tip: for full screen without Safari bars, tap Share → "Add to Home Screen" and start Galaxy Wars from your home screen.'), 4000);
 
   // target frame + minimap at 10 Hz
   const ctx = mm.getContext('2d')!;

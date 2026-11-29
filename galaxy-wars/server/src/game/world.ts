@@ -13,6 +13,9 @@ import {
   ELITE_HP_MULT,
   ELITE_REWARD_MULT,
   NEWBIE_PVP_LEVEL,
+  BORDER_ZONE,
+  RADIATION_PCT,
+  RAD_SHIELD,
   STREAK_WINDOW_MS,
   titleOf,
   RESPEC_COST,
@@ -346,8 +349,9 @@ export class World {
       case 'move': {
         if (p.dead || p.jumpAt) return;
         if (!Number.isFinite(msg.x) || !Number.isFinite(msg.y)) return;
-        p.destX = clamp(msg.x, 30, s.def.width - 30);
-        p.destY = clamp(msg.y, 30, s.def.height - 30);
+        // pilots may fly past the edge into the radiation zone
+        p.destX = clamp(msg.x, -BORDER_ZONE + 30, s.def.width + BORDER_ZONE - 30);
+        p.destY = clamp(msg.y, -BORDER_ZONE + 30, s.def.height + BORDER_ZONE - 30);
         break;
       }
       case 'target': {
@@ -528,6 +532,15 @@ export class World {
 
   private buy(p: Player, itemId: string, qtyRaw: number) {
     const qty = clamp(Math.floor(Number(qtyRaw) || 1), 1, 50);
+    if (itemId === RAD_SHIELD.id) {
+      if (!this.pay(p, RAD_SHIELD.price * qty, RAD_SHIELD.currency)) return;
+      const from = Math.max(this.now, p.profile.radShieldUntil ?? 0);
+      p.profile.radShieldUntil = from + RAD_SHIELD.minutes * 60000 * qty;
+      p.sink.send({ t: 'toast', text: `Radiation shield active for ${Math.round((p.profile.radShieldUntil - this.now) / 60000)} min`, kind: 'reward' });
+      this.track(p, { k: 'buy' });
+      p.sink.send({ t: 'pilot', pilot: p.profile });
+      return;
+    }
     const rocket = ROCKETS[itemId];
     if (rocket) {
       if (p.profile.level < rocket.minLevel) return void p.sink.send({ t: 'toast', text: `${rocket.name} requires level ${rocket.minLevel}`, kind: 'error' });
@@ -652,7 +665,7 @@ export class World {
     if (v.hull <= 0) this.kill(s, v, a);
   }
 
-  private kill(s: Sector, v: Ship, killer: Ship) {
+  private kill(s: Sector, v: Ship, killer: Ship | null) {
     v.dead = true;
     const big = v.kind === EntKind.Player || (v.kind === EntKind.Npc && v.def.size >= 48);
     s.addFx({ k: 'boom', id: v.id, x: v.x, y: v.y, big }, v.x, v.y);
@@ -673,7 +686,7 @@ export class World {
           bestDmg = d;
         }
       }
-      if (!best && killer.kind === EntKind.Player) best = killer;
+      if (!best && killer?.kind === EntKind.Player) best = killer;
       if (best) {
         const m = v.elite ? ELITE_REWARD_MULT : 1;
         const streak = this.streak(best);
@@ -689,9 +702,9 @@ export class World {
       v.attacking = false;
       v.targetId = null;
       v.jumpAt = 0;
-      const by = killer.kind === EntKind.Player ? killer.profile.name : killer.def.name;
+      const by = !killer ? 'Radiation' : killer.kind === EntKind.Player ? killer.profile.name : killer.def.name;
       v.sink.send({ t: 'dead', by, recap: this.recap(v, killer) });
-      if (killer.kind === EntKind.Player) {
+      if (killer?.kind === EntKind.Player) {
         killer.profile.kills++;
         this.streak(killer);
         this.track(killer, { k: 'pvp' });
@@ -770,7 +783,7 @@ export class World {
     return n;
   }
 
-  private recap(v: Player, killer: Ship): DeathRecap {
+  private recap(v: Player, killer: Ship | null): DeathRecap {
     const by = new Map<string, number>();
     for (const h of v.recentHits) if (this.now - h.t < 30000) by.set(h.from, (by.get(h.from) ?? 0) + h.dmg);
     const taken = [...by.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
@@ -779,9 +792,10 @@ export class World {
     let tip = 'Shields regenerate out of combat — retreat early and come back stronger.';
     if (pr.loadout.gens.length < ship.genSlots) tip = 'You have empty generator slots. Buy SG-1 shield generators in the Shop.';
     else if (pr.loadout.lasers.length < ship.laserSlots) tip = 'You have empty laser slots. More lasers = faster kills.';
+    if (!killer) tip = 'The radiation zone past the sector edge drains 5% hull per second, shields don\'t help. Buy a Radiation Shield in the Shop to cross it safely.';
     else if (killer.kind === EntKind.Npc && killer.def.aggressive) tip = `${killer.def.name}s attack on sight. Use Boost to escape and fight weaker aliens first.`;
-    else if (killer.kind === EntKind.Player) tip = 'Enemy pilots can\'t hit you in your station\'s safe zone. Lure them in, or upgrade your ship.';
-    else if (pr.ship === 'sparrow' && pr.credits >= SHIPS.falcon.price) tip = 'You can afford the Falcon — open the Hangar and upgrade!';
+    else if (killer?.kind === EntKind.Player) tip = 'Enemy pilots can\'t hit you in your station\'s safe zone. Lure them in, or upgrade your ship.';
+    else if (killer && pr.ship === 'sparrow' && pr.credits >= SHIPS.falcon.price) tip = 'You can afford the Falcon — open the Hangar and upgrade!';
     return { taken, dealt: v.dealtLife, lifeSeconds: Math.round((this.now - v.lifeStart) / 1000), tip };
   }
 
@@ -812,8 +826,9 @@ export class World {
       }
       e.angle = Math.atan2(dy, dx);
     }
-    e.x = clamp(e.x, 0, s.def.width);
-    e.y = clamp(e.y, 0, s.def.height);
+    const m = e.kind === EntKind.Player ? BORDER_ZONE : 0;
+    e.x = clamp(e.x, -m, s.def.width + m);
+    e.y = clamp(e.y, -m, s.def.height + m);
   }
 
   private regen(e: Ship) {
@@ -867,6 +882,21 @@ export class World {
     p.wasSafe = safe;
     this.regen(p);
     if (p.repairUntil > now) p.hull = Math.min(p.maxHull, p.hull + p.repairPerSec * DT);
+    if (this.inRadiation(s, p) && now >= (p.profile.radShieldUntil ?? 0)) {
+      const dmg = p.maxHull * RADIATION_PCT * DT;
+      p.hull -= dmg;
+      p.lastDamagedAt = now;
+      p.radAccum = (p.radAccum ?? 0) + dmg;
+      if (this.tickCount % 20 === 0 || p.hull <= 0) {
+        s.addFx({ k: 'hit', id: p.id, dmg: Math.round(p.radAccum) }, p.x, p.y);
+        p.recentHits.push({ from: 'Radiation', dmg: Math.round(p.radAccum), t: now });
+        p.radAccum = 0;
+      }
+      if (p.hull <= 0) {
+        p.hull = 0;
+        return this.kill(s, p, null);
+      }
+    }
     this.tickPlayerRockets(s, p);
 
     // bonus boxes
@@ -1019,6 +1049,10 @@ export class World {
 
   // ------------------------------------------------------------------ rockets & modules
 
+  inRadiation(s: Sector, e: { x: number; y: number }) {
+    return e.x < 0 || e.y < 0 || e.x > s.def.width || e.y > s.def.height;
+  }
+
   private setRockets(p: Player, on: boolean) {
     if (on && (p.profile.rockets[p.rocketType] ?? 0) <= 0) {
       const other = ROCKET_IDS.find((r) => (p.profile.rockets[r] ?? 0) > 0);
@@ -1093,7 +1127,7 @@ export class World {
       const hitR = size * 1.1 + 14;
       if (dist2(r.x, r.y, target.x, target.y) < hitR * hitR) return this.explodeRocket(s, r, target);
     }
-    if (r.life <= 0 || r.x < 0 || r.y < 0 || r.x > s.def.width || r.y > s.def.height) {
+    if (r.life <= 0 || r.x < -BORDER_ZONE || r.y < -BORDER_ZONE || r.x > s.def.width + BORDER_ZONE || r.y > s.def.height + BORDER_ZONE) {
       if (r.def.splash) return this.explodeRocket(s, r, undefined);
       s.ents.delete(r.id);
       s.addFx({ k: 'fizzle', x: Math.round(r.x), y: Math.round(r.y) }, r.x, r.y);
@@ -1221,6 +1255,8 @@ export class World {
           rocketCd: Math.max(0, p.rocketReadyAt - this.now),
           rocketCdMax: ROCKETS[p.rocketType].cooldown * skillMods(p.profile.skills).rocketCooldown,
           rocketsOn: p.rocketsOn,
+          rad: this.inRadiation(s, p),
+          radShield: Math.max(0, (p.profile.radShieldUntil ?? 0) - this.now),
           rocketType: p.rocketType,
           modules: p.profile.loadout.modules.map((id) => ({ id, cd: Math.max(0, (p.moduleReadyAt[id] ?? 0) - this.now), max: ITEMS[id]?.cooldown ?? 1 })),
           boostCd: Math.max(0, p.boostReadyAt - this.now),

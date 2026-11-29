@@ -25,6 +25,8 @@ export interface PilotProfile {
   ammo: Record<AmmoId, number>;
   /** rocket type id -> count */
   rockets: Record<string, number>;
+  /** epoch ms until the radiation shield buff runs out */
+  radShieldUntil?: number;
   stats: PilotStats;
   achievements: string[];
   /** achievement id whose title is displayed */
@@ -101,6 +103,10 @@ export interface SelfState {
   rocketCdMax: number;
   rocketsOn: boolean;
   rocketType: string;
+  /** inside the radiation zone past the sector edge */
+  rad: boolean;
+  /** ms of radiation shield buff left */
+  radShield: number;
   /** equipped active modules with remaining cooldown */
   modules: { id: string; cd: number; max: number }[];
   boostCd: number;

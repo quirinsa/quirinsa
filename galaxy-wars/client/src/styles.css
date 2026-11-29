@@ -173,10 +173,11 @@ input { font: inherit; -webkit-user-select: text; user-select: text; }
   box-shadow: 0 0 16px rgba(93, 255, 154, 0.3); animation: toast-in 0.3s;
 }
 .tip {
-  position: absolute; left: 50%; bottom: calc(var(--sab) + 120px); transform: translateX(-50%); width: min(420px, 86vw); padding: 12px 14px;
-  border-radius: 14px; background: rgba(8, 16, 36, 0.94); border: 1px solid rgba(127, 212, 255, 0.55); box-shadow: 0 0 30px rgba(80, 180, 255, 0.25);
-  display: flex; gap: 12px; align-items: center; animation: toast-in 0.3s; pointer-events: auto;
+  /* lives in the top-left column under the pilot card: never covers the action buttons or the hull/shield bars */
+  width: min(300px, 46vw); padding: 10px 12px; border-color: rgba(127, 212, 255, 0.55); box-shadow: 0 0 24px rgba(80, 180, 255, 0.2);
+  display: flex; flex-direction: column; gap: 8px; align-items: stretch; animation: toast-in 0.3s; pointer-events: auto;
 }
+.tip .btn { align-self: flex-end; }
 .tip p { margin: 0; font-size: 14px; line-height: 1.3; flex: 1; }
 .tip .btn { padding: 8px 12px; font-size: 13px; white-space: nowrap; }
 .level-flash { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle, rgba(170, 130, 255, 0.55), transparent 65%); animation: flash 1.4s ease-out forwards; }
@@ -441,3 +442,42 @@ input { font: inherit; -webkit-user-select: text; user-select: text; }
   .act-cluster { transform: scale(0.8); }
   .module-bar { zoom: 0.85; }
 }
+
+/* ---------------------------------------------------------------- v0.2.6 layout fixes (playtest on iPhone Safari) */
+.pilot-title { font-size: 12px; color: #ffd36a; letter-spacing: 0.5px; margin-top: -2px; }
+.menu { background: rgba(8, 14, 32, 0.985); }
+.menu-overlay { background: rgba(0, 0, 0, 0.7); }
+@media (max-width: 560px) {
+  /* portrait: tip spans the width below minimap + pilot card */
+  .tip { position: fixed; left: calc(var(--gap) + var(--sal)); right: calc(var(--gap) + var(--sar)); top: calc(var(--sat) + 210px); width: auto; }
+  /* menu header: tabs get their own scrollable row so none are cut off */
+  .menu-head { flex-wrap: wrap; }
+  .menu-head .tabs { order: 3; flex-basis: 100%; }
+  .menu-head .wallet { flex: 1; }
+  .tab { padding: 8px 10px; font-size: 14px; }
+}
+@media (max-height: 360px) {
+  /* landscape Safari with address + tab bars: very little height */
+  .act-cluster { transform: scale(0.68); transform-origin: bottom right; }
+  .module-bar { zoom: 0.75; }
+  .minimap canvas { width: 120px; height: 75px; }
+  .top-buttons .icon-btn { width: 34px; height: 34px; }
+  .ping { display: none; }
+  .tutorial .tut-hint { display: none; }
+  .bar.big { height: 13px; }
+  .self { padding: 5px; }
+  .tip p { font-size: 12px; }
+}
+
+.rad-warning {
+  position: absolute; left: 50%; top: calc(var(--sat) + 120px); transform: translateX(-50%); z-index: 2; pointer-events: none;
+  padding: 8px 16px; border-radius: 999px; font-size: 15px; letter-spacing: 1px; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis;
+  background: rgba(90, 0, 10, 0.85); border: 1px solid #ff3a4a; color: #ffd0d4; box-shadow: 0 0 30px rgba(255, 40, 60, 0.6); animation: blink 0.9s infinite;
+}
+.rad-warning.shielded { background: rgba(10, 40, 30, 0.85); border-color: #5dff9a; color: #c8ffe0; box-shadow: 0 0 20px rgba(93, 255, 154, 0.4); animation: none; }
+/* portrait: above the ship, text wraps; landscape: bottom-centre gap between hull bars and weapon buttons */
+@media (max-width: 560px) { .rad-warning { top: 58vh; white-space: normal; text-align: center; width: 86vw; border-radius: 16px; } }
+@media (max-height: 430px) { .rad-warning { top: auto; bottom: calc(var(--sab) + 10px); width: 30vw; white-space: normal; text-align: center; font-size: 12px; border-radius: 14px; padding: 6px 10px; } }
+/* short landscape (Safari bars): only one helper card at a time in the left column */
+@media (max-height: 360px) { .hud-top-left:has(.tip:not(.hidden)) .tutorial { display: none; } }
+@media (max-width: 560px) { .h3-note { float: none; display: block; margin-top: 2px; } }

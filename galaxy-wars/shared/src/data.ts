@@ -301,6 +301,12 @@ export const SHIELD_REGEN_PCT = 0.05;
 export const HULL_REPAIR_DELAY_MS = 10000;
 export const HULL_REPAIR_PCT = 0.02;
 export const SAFE_ZONE_RADIUS = 700;
+/** how far past the sector edge pilots can fly (the radiation zone) */
+export const BORDER_ZONE = 800;
+/** radiation damage per second as a fraction of max hull (same time-to-death for every ship); ignores shields */
+export const RADIATION_PCT = 0.05;
+/** purchasable radiation shield buff */
+export const RAD_SHIELD = { id: 'radshield', name: 'Radiation Shield (10 min)', minutes: 10, price: 1500, currency: 'credits' as const };
 export const PORTAL_RADIUS = 220;
 export const JUMP_DELAY_MS = 1000;
 export const BOX_PICKUP_RADIUS = 50;

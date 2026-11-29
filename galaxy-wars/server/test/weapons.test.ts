@@ -118,6 +118,25 @@ describe('rockets in the world', () => {
     c.ws.close();
   }, 10000);
 
+  it('radiation past the edge drains 5% hull per second; the bought shield buff prevents it', async () => {
+    const c = await pilot('Drifter');
+    c.p.x = c.p.destX = -300;
+    c.p.y = c.p.destY = 2000;
+    c.p.hull = c.p.maxHull;
+    await new Promise((ok) => setTimeout(ok, 1000));
+    const lost = c.p.maxHull - c.p.hull;
+    expect(lost / c.p.maxHull).toBeGreaterThan(0.035);
+    expect(lost / c.p.maxHull).toBeLessThan(0.075);
+    // buy the shield buff: no more damage
+    c.p.profile.credits = 5000;
+    c.send({ t: 'buy', item: 'radshield' });
+    await c.wait((m) => m.t === 'pilot' && (m.pilot.radShieldUntil ?? 0) > Date.now());
+    const hull = c.p.hull;
+    await new Promise((ok) => setTimeout(ok, 600));
+    expect(c.p.hull).toBeGreaterThanOrEqual(hull);
+    c.ws.close();
+  });
+
   it('sells rockets as shop items', async () => {
     const c = await pilot('Shopper');
     c.p.profile.credits = 5000;

@@ -92,6 +92,63 @@ function noiseBurst(dur: number, vol: number, filter: BiquadFilterType, f0: numb
   src.stop(t + dur + 0.05);
 }
 
+// ---------------------------------------------------------------- heavier layers for explosions
+
+let shaper: WaveShaperNode | null = null;
+/** Soft-clip distortion bus: adds grit and perceived loudness to explosions. */
+function grit(): AudioNode {
+  if (!shaper) {
+    shaper = ctx!.createWaveShaper();
+    const n = 1024;
+    const curve = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const x = (i / (n - 1)) * 2 - 1;
+      curve[i] = Math.tanh(x * 3.2);
+    }
+    shaper.curve = curve;
+    shaper.oversample = '2x';
+    shaper.connect(sfxBus);
+  }
+  return shaper;
+}
+
+/** Sub-bass "thump": pitch-dropping sine through distortion — the punch of an explosion. */
+function thump(f0: number, f1: number, dur: number, vol: number, when = 0) {
+  const t = ctx!.currentTime + when;
+  const o = ctx!.createOscillator();
+  const g = ctx!.createGain();
+  o.type = 'sine';
+  o.frequency.setValueAtTime(f0, t);
+  o.frequency.exponentialRampToValueAtTime(f1, t + dur * 0.7);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.006);
+  g.gain.exponentialRampToValueAtTime(vol * 0.5, t + dur * 0.25);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(grit());
+  o.start(t);
+  o.stop(t + dur + 0.05);
+}
+
+/** Rumbling debris tail: lowpassed noise with a slowly closing filter, through distortion. */
+function rumble(dur: number, vol: number, f0: number, when = 0) {
+  const t = ctx!.currentTime + when;
+  const src = ctx!.createBufferSource();
+  src.buffer = noise;
+  src.loop = true;
+  const lp = ctx!.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.Q.value = 0.7;
+  lp.frequency.setValueAtTime(f0, t);
+  lp.frequency.exponentialRampToValueAtTime(60, t + dur);
+  const g = ctx!.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(lp).connect(g).connect(grit());
+  src.start(t, Math.random());
+  src.stop(t + dur + 0.05);
+}
+
 const THROTTLE: Partial<Record<Sfx, number>> = { gatling: 40, rail: 60, beam: 80, launch: 60,  hit: 40, shieldHit: 60, npcLaser: 50, laser1: 30, laser2: 30, laser3: 30, coin: 40, pickup: 80, tap: 30 };
 
 export function sfx(name: Sfx, vol = 1) {
@@ -137,20 +194,43 @@ export function sfx(name: Sfx, vol = 1) {
       tone('sawtooth', 120, 260, 0.35, 0.04 * v);
       break;
     case 'boom':
-      noiseBurst(0.55, 0.32 * v, 'lowpass', 2200, 120);
-      tone('sine', 120, 40, 0.4, 0.3 * v);
+      // crack transient + sub thump + debris rumble
+      noiseBurst(0.06, 0.35 * v, 'highpass', 2500, 1200);
+      thump(140, 38, 0.55, 0.55 * v);
+      rumble(0.9, 0.42 * v, 1600);
       break;
     case 'bigBoom':
-      noiseBurst(1.2, 0.45 * v, 'lowpass', 1800, 60);
-      tone('sine', 90, 28, 0.9, 0.45 * v);
-      noiseBurst(0.3, 0.2 * v, 'highpass', 3000, 1500, 0.05);
+      noiseBurst(0.08, 0.45 * v, 'highpass', 2200, 900);
+      thump(110, 26, 1.1, 0.75 * v);
+      thump(55, 24, 1.4, 0.45 * v, 0.03);
+      rumble(1.8, 0.55 * v, 1400);
+      rumble(1.2, 0.25 * v, 500, 0.25);
       break;
-    case 'pickup':
-      [880, 1175, 1568].forEach((f, i) => tone('triangle', f, f, 0.12, 0.08 * v, i * 0.05));
+    case 'pickup': {
+      // energy cell absorbed: rising filtered sweep + low hum, no bright plinks
+      const t = ctx!.currentTime;
+      const o = ctx!.createOscillator();
+      const bp = ctx!.createBiquadFilter();
+      const g = ctx!.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(140, t);
+      o.frequency.exponentialRampToValueAtTime(520, t + 0.32);
+      bp.type = 'bandpass';
+      bp.Q.value = 6;
+      bp.frequency.setValueAtTime(400, t);
+      bp.frequency.exponentialRampToValueAtTime(2400, t + 0.32);
+      env(g, t, 0.02, 0.16 * v, 0.38);
+      o.connect(bp).connect(g).connect(sfxBus);
+      o.start(t);
+      o.stop(t + 0.45);
+      tone('sine', 90, 180, 0.35, 0.12 * v);
+      noiseBurst(0.3, 0.05 * v, 'bandpass', 1500, 5000, 0.05, 4);
       break;
+    }
     case 'coin':
-      tone('square', 1976, 1976, 0.05, 0.035 * v);
-      tone('square', 2637, 2637, 0.09, 0.035 * v, 0.045);
+      // soft energy tick as loot streams into the ship
+      tone('sine', 420, 760, 0.07, 0.05 * v);
+      noiseBurst(0.04, 0.025 * v, 'bandpass', 2600, 3200, 0, 6);
       break;
     case 'tap':
       tone('sine', 900, 600, 0.04, 0.04 * v);
