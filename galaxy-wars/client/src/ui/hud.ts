@@ -103,6 +103,7 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
       <div class="minimap panel"><canvas width="300" height="188"></canvas><div class="sector-name"></div></div>
       <div class="top-buttons">
         <span class="ping"></span>
+        <span class="dev-badge hidden">TEST</span>
         <button class="icon-btn btn-menu" aria-label="Menu">${ICON.menu}<i class="badge hidden"></i></button>
         <button class="icon-btn btn-home" aria-label="Fly home">${ICON.home}</button>
         <button class="icon-btn btn-portal" aria-label="Fly to portal">${ICON.portal}</button>
@@ -505,7 +506,10 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
     } else q('.death-tip').textContent = '';
   };
   const renderConn = () => q('.conn').classList.toggle('hidden', state.connected);
-  const renderPing = () => (q('.ping').textContent = state.ping ? `${state.ping} ms` : '');
+  const renderPing = () => {
+    q('.ping').textContent = state.ping ? `${state.ping} ms` : '';
+    q('.dev-badge').classList.toggle('hidden', !state.devTools);
+  };
   const renderSettings = () => {
     el.classList.toggle('left-handed', settings.leftHanded);
     el.style.setProperty('--ui', String(settings.uiScale));

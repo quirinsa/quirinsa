@@ -501,3 +501,7 @@ input { font: inherit; -webkit-user-select: text; user-select: text; }
 .fleet-slot.filled { border-style: solid; border-color: rgba(125, 255, 155, 0.6); color: #7dff9b; }
 .fleet-slot.filled img { opacity: 1; filter: none; }
 .fleet-slot small { display: block; }
+
+/* ---------------------------------------------------------------- test mode */
+.dev-badge { font-size: 10px; letter-spacing: 1.5px; padding: 1px 6px; border-radius: 6px; background: #ffb020; color: #1a1000; font-weight: 800; }
+.btn.test-pilot { background: linear-gradient(180deg, #ffcf5a, #e08a00); color: #1a1000; border-color: transparent; }

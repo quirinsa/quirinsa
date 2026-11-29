@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
+    "dev": "GW_DEV_TOOLS=1 tsx watch src/index.ts",
     "start": "tsx src/index.ts",
     "test": "vitest run"
   },

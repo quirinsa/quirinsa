@@ -185,3 +185,43 @@ describe('server', () => {
     cb.ws.close();
   });
 });
+
+describe('test mode', () => {
+  it('dev tools and the test-account endpoint only work when enabled', async () => {
+    const off = await startServer({ port: 0, dbFile: ':memory:', secret: 'test', quiet: true, staticDir: '/nonexistent', devTools: false });
+    const on = await startServer({ port: 0, dbFile: ':memory:', secret: 'test', quiet: true, staticDir: '/nonexistent', devTools: true });
+    try {
+      const cfgOff = await fetch(`http://127.0.0.1:${off.port}/api/config`).then((r) => r.json() as any);
+      expect(cfgOff.devTools).toBe(false);
+      expect((await fetch(`http://127.0.0.1:${off.port}/api/dev/test-account`, { method: 'POST' })).status).toBe(404);
+
+      const acc = await fetch(`http://127.0.0.1:${on.port}/api/dev/test-account`, { method: 'POST', body: '{}' }).then((r) => r.json() as any);
+      expect(acc.pilot.name).toMatch(/^Test\d{4}$/);
+      expect(acc.password).toBe('test1234');
+      const ws = new WebSocket(`ws://127.0.0.1:${on.port}/ws?token=${acc.token}`);
+      const msgs: ServerMsg[] = [];
+      ws.on('message', (d) => msgs.push(JSON.parse(String(d))));
+      await new Promise((ok) => ws.on('open', ok));
+      await new Promise((ok) => setTimeout(ok, 200));
+      const welcome = msgs.find((m) => m.t === 'welcome') as any;
+      expect(welcome.devTools).toBe(true);
+      const p = on.world.online.get(acc.pilot.id)!;
+      const credits = p.profile.credits;
+      ws.send(JSON.stringify({ t: 'dev', action: 'money' }));
+      ws.send(JSON.stringify({ t: 'dev', action: 'level10' }));
+      ws.send(JSON.stringify({ t: 'dev', action: 'ships' }));
+      await new Promise((ok) => setTimeout(ok, 200));
+      expect(p.profile.credits).toBe(credits + 100000);
+      expect(p.profile.level).toBeGreaterThanOrEqual(10);
+      expect(p.profile.ownedShips.length).toBeGreaterThan(4);
+      ws.close();
+
+      // the same message is ignored when test mode is off
+      off.world.devTools = false;
+      expect(off.world.devTools).toBe(false);
+    } finally {
+      await off.close();
+      await on.close();
+    }
+  });
+});

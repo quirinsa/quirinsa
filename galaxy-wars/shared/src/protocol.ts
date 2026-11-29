@@ -165,12 +165,14 @@ export type ClientMsg =
   | { t: 'tutorial'; skip: true }
   | { t: 'report'; name: string; reason: string }
   | { t: 'build'; id: string }
+  /** test tools, only honored when the server runs with GW_DEV_TOOLS=1 */
+  | { t: 'dev'; action: DevAction }
   | { t: 'skill'; id: string }
   | { t: 'respec' };
 
 // ---------------- server -> client ----------------
 export type ServerMsg =
-  | { t: 'welcome'; you: number; pilot: PilotProfile; sector: SectorInfo; serverTime: number }
+  | { t: 'welcome'; you: number; pilot: PilotProfile; sector: SectorInfo; serverTime: number; devTools?: boolean }
   | { t: 'sector'; sector: SectorInfo; x: number; y: number }
   | {
       t: 'snap';
@@ -213,3 +215,6 @@ export interface DeathRecap {
   lifeSeconds: number;
   tip: string;
 }
+
+/** Test-mode actions (server must run with GW_DEV_TOOLS=1, never in production). */
+export type DevAction = 'money' | 'level' | 'level10' | 'items' | 'ships' | 'heal' | 'rift' | 'tutorial' | 'ore';

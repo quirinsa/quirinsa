@@ -64,6 +64,7 @@ import {
   dist2,
   formatNum,
   levelForXp,
+  xpForLevel,
   rangeFalloff,
   shipStats,
   validateLoadout,
@@ -196,6 +197,9 @@ export class World {
   private timer: NodeJS.Timeout | null = null;
   private lastSave = Date.now();
 
+  /** test tools (money, levels, items) — only when started with GW_DEV_TOOLS=1 */
+  devTools = false;
+
   constructor(private db: Db) {
     for (const def of Object.values(SECTORS)) this.sectors.set(def.id, new Sector(def, this));
   }
@@ -286,7 +290,7 @@ export class World {
       ({ x, y } = this.spawnPoint(sector));
     }
     this.place(p, sector, x, y);
-    sink.send({ t: 'welcome', you: p.id, pilot: profile, sector: { id: sector.def.id, name: sector.def.name }, serverTime: this.now });
+    sink.send({ t: 'welcome', you: p.id, pilot: profile, sector: { id: sector.def.id, name: sector.def.name }, serverTime: this.now, devTools: this.devTools });
     sink.send({ t: 'toast', text: `Welcome back, ${profile.name}`, kind: 'info' });
     onJoin(this.ctx(p));
     sink.send({ t: 'pilot', pilot: profile });
@@ -534,6 +538,9 @@ export class World {
       }
       case 'build':
         this.buildEscort(s, p, String(msg.id));
+        break;
+      case 'dev':
+        if (this.devTools) this.devAction(s, p, msg.action);
         break;
       case 'tutorial':
         if (p.profile.tutorial >= 0) {
@@ -1291,6 +1298,65 @@ export class World {
 
   inRadiation(s: Sector, e: { x: number; y: number }) {
     return e.x < 0 || e.y < 0 || e.x > s.def.width || e.y > s.def.height;
+  }
+
+  /** Test mode: shortcuts to try content quickly. Disabled unless GW_DEV_TOOLS=1. */
+  private devAction(s: Sector, p: Player, action: string) {
+    const pr = p.profile;
+    let text = '';
+    switch (action) {
+      case 'money':
+        pr.credits += 100000;
+        pr.aether += 10000;
+        text = '+100,000 credits, +10,000 aether';
+        break;
+      case 'level':
+      case 'level10': {
+        const lvl = action === 'level10' ? Math.max(pr.level, 10) : Math.min(20, pr.level + 1);
+        pr.xp = Math.max(pr.xp, xpForLevel(lvl));
+        pr.level = levelForXp(pr.xp);
+        text = `Level ${pr.level} (skill points available)`;
+        break;
+      }
+      case 'items':
+        for (const it of Object.values(ITEMS)) pr.items[it.id] = Math.max(pr.items[it.id] ?? 0, it.kind === 'module' ? 1 : 4);
+        for (const r of Object.values(ROCKETS)) if (!r.hidden) pr.rockets[r.id] = (pr.rockets[r.id] ?? 0) + r.pack * 3;
+        pr.ammo.x2 = (pr.ammo.x2 ?? 0) + 2000;
+        pr.ammo.x3 = (pr.ammo.x3 ?? 0) + 2000;
+        text = 'All weapons, shields, modules, rockets and ammo added (equip them in the Hangar)';
+        break;
+      case 'ships':
+        pr.ownedShips = Object.keys(SHIPS);
+        text = 'All ships unlocked — switch in the Hangar';
+        break;
+      case 'heal':
+        p.hull = p.maxHull;
+        p.shield = p.maxShield;
+        p.rocketReadyAt = p.boostReadyAt = 0;
+        p.moduleReadyAt = {};
+        text = 'Fully repaired, cooldowns reset';
+        break;
+      case 'rift': {
+        const rift = this.sectors.get('rift')!;
+        this.place(p, rift, rift.def.width / 2, rift.def.height / 2);
+        p.sink.send({ t: 'sector', sector: { id: rift.def.id, name: rift.def.name }, x: p.x, y: p.y });
+        text = 'Jumped to The Rift';
+        break;
+      }
+      case 'tutorial':
+        pr.tutorial = 0;
+        text = 'Tutorial restarted';
+        break;
+      case 'ore':
+        pr.ore = (pr.ore ?? 0) + 500;
+        text = `+500 ${ORE.name} stored at your station`;
+        break;
+      default:
+        return;
+    }
+    this.refreshStats(p);
+    p.sink.send({ t: 'toast', text: `TEST: ${text}`, kind: 'info' });
+    p.sink.send({ t: 'pilot', pilot: pr });
   }
 
   private setRockets(p: Player, on: boolean) {

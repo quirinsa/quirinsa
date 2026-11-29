@@ -1,4 +1,4 @@
-import { ESCORTS, FLEET, ORE, CARGO, DEFAULT_CARGO, RAD_SHIELD, DAMAGE_TYPE_LABEL, ROCKETS, rocketRange, type ItemDef, RESPEC_COST, SKILLS, skillPointsFree, ACHIEVEMENTS, AMMO, AMMO_PACK, FACTIONS, ITEMS, NPCS, SHIPS, SHIP_IDS, STREAK_REWARDS, formatNum, missionLabel, titleOf, type Currency, type FactionId, type Loadout } from '@gw/shared';
+import { ESCORTS, FLEET, ORE, CARGO, DEFAULT_CARGO, RAD_SHIELD, DAMAGE_TYPE_LABEL, ROCKETS, rocketRange, type ItemDef, RESPEC_COST, SKILLS, skillPointsFree, ACHIEVEMENTS, AMMO, AMMO_PACK, FACTIONS, ITEMS, NPCS, SHIPS, SHIP_IDS, STREAK_REWARDS, formatNum, missionLabel, titleOf, type Currency, type FactionId, type Loadout, type DevAction } from '@gw/shared';
 import { api, legalUrl, serverUrl } from '../api';
 import { emit, on, state } from '../state';
 import type { Net } from '../net';
@@ -8,7 +8,7 @@ import { setSetting, settings as cfg } from '../settings';
 import { sfx } from '../audio';
 import { escortDataUrl, shipDataUrl } from '../game/textures';
 
-export type Tab = 'missions' | 'skills' | 'fleet' | 'hangar' | 'shop' | 'pilots' | 'settings';
+export type Tab = 'missions' | 'skills' | 'fleet' | 'hangar' | 'shop' | 'pilots' | 'settings' | 'test';
 let current: Tab = 'hangar';
 
 const price = (n: number, c: Currency, freeLabel = true) => h('span', { class: `price ${c}` }, n === 0 && freeLabel ? 'FREE' : formatNum(n));
@@ -30,14 +30,15 @@ export function openMenu(net: Net, tab?: Tab) {
   });
   document.body.append(overlay);
 
-  const labels: Record<Tab, string> = { missions: 'Missions', skills: 'Skills', fleet: 'Fleet', hangar: 'Hangar', shop: 'Shop', pilots: 'Pilots', settings: 'Settings' };
+  const labels: Partial<Record<Tab, string>> = { missions: 'Missions', skills: 'Skills', fleet: 'Fleet', hangar: 'Hangar', shop: 'Shop', pilots: 'Pilots', settings: 'Settings' };
+  if (state.devTools) labels.test = '⚡ Test';
   const render = () => {
     tabs.replaceChildren(
       ...(Object.keys(labels) as Tab[]).map((t) =>
         h(
           'button',
           { class: `tab ${t === current ? 'active' : ''}`, onclick: () => ((current = t), sfx('tap'), render()) },
-          labels[t],
+          labels[t] ?? t,
           (t === 'missions' && state.pilot?.daily.missions.some((m) => !m.claimed && m.progress >= m.target)) ||
             (t === 'skills' && state.pilot && skillPointsFree(state.pilot.level, state.pilot.skills) > 0)
             ? h('i', { class: 'dot' })
@@ -49,7 +50,7 @@ export function openMenu(net: Net, tab?: Tab) {
     if (p) wallet.replaceChildren(price(p.credits, 'credits', false), price(p.aether, 'aether', false));
     const scroll = body.scrollTop;
     body.replaceChildren(
-      current === 'missions' ? missions(net) : current === 'skills' ? skills(net) : current === 'fleet' ? fleet(net) : current === 'hangar' ? hangar(net) : current === 'shop' ? shop(net) : current === 'pilots' ? pilots() : settings(destroy),
+      current === 'test' ? testTools(net) : current === 'missions' ? missions(net) : current === 'skills' ? skills(net) : current === 'fleet' ? fleet(net) : current === 'hangar' ? hangar(net) : current === 'shop' ? shop(net) : current === 'pilots' ? pilots() : settings(destroy),
     );
     body.scrollTop = scroll;
   };
@@ -68,7 +69,7 @@ export function openMenu(net: Net, tab?: Tab) {
   overlay.addEventListener('pointerup', release, true);
   overlay.addEventListener('pointercancel', release, true);
   const off = on('pilot', () => {
-    if (current === 'pilots' || current === 'settings') return;
+    if (current === 'pilots' || current === 'settings' || current === 'test') return;
     if (pointerDown) pending = true;
     else render();
   });
@@ -377,6 +378,37 @@ function fleet(net: Net) {
         ? 'Built instantly from ore. Destroyed escorts must be rebuilt, and if your flagship dies the whole fleet and your cargo are lost.'
         : '🔒 The shipyard only works at your home station. Mine Iridite from asteroids (select one, press Attack), then fly home to unload and build.',
     ),
+  );
+}
+
+/** Test mode only (server started with GW_DEV_TOOLS=1). */
+function testTools(net: Net) {
+  const btn = (label: string, action: DevAction, hint: string) =>
+    h(
+      'div',
+      { class: 'shop-item' },
+      h('div', { class: 'shop-main' }, h('b', {}, label), h('small', {}, hint)),
+      h('button', { class: 'btn buy', onclick: () => net.send({ t: 'dev', action }) }, 'Go'),
+    );
+  let login = '';
+  try {
+    login = localStorage.getItem('gw.testLogin') ?? '';
+  } catch {
+    /* ignore */
+  }
+  return h(
+    'div',
+    { class: 'test-tools' },
+    h('p', { class: 'hint' }, '⚠ Test mode — only available on your dev server, never in the released app.', login ? ` Test login: ${login}` : ''),
+    btn('Money', 'money', '+100,000 credits and +10,000 aether'),
+    btn('Iridite ore', 'ore', '+500 ore at your station (build escorts in the Fleet tab)'),
+    btn('Level up', 'level', '+1 level and a skill point'),
+    btn('Jump to level 10', 'level10', 'Unlocks almost every ship, weapon and The Rift'),
+    btn('All items', 'items', 'Every gun, shield, module, rocket type and lots of ammo (equip in the Hangar)'),
+    btn('All ships', 'ships', 'Own every ship — switch in the Hangar'),
+    btn('Repair & reset cooldowns', 'heal', 'Full hull and shield, rockets/boost/modules ready'),
+    btn('Jump to The Rift', 'rift', 'PvP zone with Reavers, Wraiths and the Hydra'),
+    btn('Restart tutorial', 'tutorial', 'Play the onboarding again'),
   );
 }
 

@@ -4,7 +4,7 @@ import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { FACTION_IDS, type AuthResponse, type ClientMsg, type FactionId, type ServerMsg } from '@gw/shared';
+import { FACTIONS, FACTION_IDS, type AuthResponse, type ClientMsg, type FactionId, type ServerMsg } from '@gw/shared';
 import { Db } from './db';
 import { Tokens, hashPassword, verifyPassword } from './auth';
 import { World } from './game/world';
@@ -17,6 +17,7 @@ export interface ServerOptions {
   secret?: string;
   staticDir?: string;
   quiet?: boolean;
+  devTools?: boolean;
 }
 
 const MIME: Record<string, string> = {
@@ -39,6 +40,9 @@ export function startServer(opts: ServerOptions = {}) {
   if (!opts.secret && !process.env.GW_SECRET && !opts.quiet) console.warn('[gw] GW_SECRET not set — using a random secret; tokens reset on restart');
   const tokens = new Tokens(secret);
   const world = new World(db);
+  const devTools = opts.devTools ?? process.env.GW_DEV_TOOLS === '1';
+  world.devTools = devTools;
+  if (devTools && !opts.quiet) console.warn('[gw] TEST MODE: dev tools enabled (GW_DEV_TOOLS=1) — never use this in production');
   const staticDir = resolve(opts.staticDir ?? join(here, '../../client/dist'));
   const log = (...a: unknown[]) => !opts.quiet && console.log('[gw]', ...a);
 
@@ -123,6 +127,23 @@ export function startServer(opts: ServerOptions = {}) {
       const key = process.env.GW_ADMIN_KEY;
       if (!key || req.headers['x-admin-key'] !== key) return json(res, 403, { error: 'Forbidden' });
       return json(res, 200, { reports: db.reports() });
+    }
+    if (req.method === 'GET' && path === '/api/config') return json(res, 200, { devTools });
+    if (req.method === 'POST' && path === '/api/dev/test-account') {
+      if (!devTools) return json(res, 404, { error: 'Not found' });
+      const body = await readBody(req).catch(() => ({}));
+      const faction = FACTION_IDS.includes(body?.faction) ? (body.faction as FactionId) : FACTION_IDS[Math.floor(Math.random() * FACTION_IDS.length)];
+      let username = '';
+      for (let i = 0; i < 20 && (!username || db.findUser(username)); i++) username = 'Test' + Math.floor(1000 + Math.random() * 9000);
+      const password = 'test1234';
+      const { hash, salt } = hashPassword(password);
+      const pilot = db.createUser(username, hash, salt, faction);
+      pilot.tutorial = -1;
+      pilot.credits += 50000;
+      pilot.aether += 5000;
+      db.savePilot({ profile: pilot, sector: FACTIONS[faction].homeSector, x: -1, y: -1 });
+      log('test account', username);
+      return json(res, 200, { token: tokens.sign(pilot.id), pilot, password });
     }
     if (req.method === 'GET' && path === '/api/leaderboard') return json(res, 200, { rows: db.leaderboard(50) });
     if (req.method === 'GET' && path === '/api/stats') {

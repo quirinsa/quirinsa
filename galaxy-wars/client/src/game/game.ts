@@ -566,6 +566,7 @@ export class Game {
   private onMsg(m: ServerMsg) {
     switch (m.t) {
       case 'welcome':
+        state.devTools = !!m.devTools;
         state.myId = m.you;
         state.pilot = m.pilot;
         state.sector = m.sector;

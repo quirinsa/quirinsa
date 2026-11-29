@@ -54,6 +54,8 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   register: (username: string, password: string, faction: FactionId) =>
     req<AuthResponse>('/api/register', { method: 'POST', body: JSON.stringify({ username, password, faction, acceptTerms: true }) }),
+  config: () => req<{ devTools: boolean }>('/api/config'),
+  testAccount: (faction?: FactionId) => req<AuthResponse & { password: string }>('/api/dev/test-account', { method: 'POST', body: JSON.stringify({ faction }) }),
   deleteAccount: (password: string) => req<{ ok: true }>('/api/account/delete', { method: 'POST', body: JSON.stringify({ password }) }),
   login: (username: string, password: string) => req<AuthResponse>('/api/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
   me: () => req<{ pilot: PilotProfile }>('/api/me'),
