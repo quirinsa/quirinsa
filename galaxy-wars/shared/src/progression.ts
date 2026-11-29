@@ -164,7 +164,7 @@ export interface TutorialStep {
 export const TUTORIAL: TutorialStep[] = [
   { id: 'fly', title: 'Leave the station', hint: 'Tap or hold on space to fly out of the safe zone.', credits: 0, aether: 0 },
   { id: 'box', title: 'Grab a bonus box', hint: 'Fly over a glowing box. Follow the yellow arrow.', credits: 500, aether: 0 },
-  { id: 'lock', title: 'Lock a target', hint: 'Tap an alien, or press the target button.', credits: 0, aether: 0 },
-  { id: 'kill', title: 'Destroy it', hint: 'Lasers fire automatically while you are in range.', credits: 1500, aether: 10 },
+  { id: 'lock', title: 'Select a target', hint: 'Tap an alien to select it, or press the target button.', credits: 0, aether: 0 },
+  { id: 'kill', title: 'Destroy it', hint: 'Press the big red Attack button. Tap the rocket button to turn on rockets too.', credits: 1500, aether: 10 },
   { id: 'buy', title: 'Gear up', hint: 'Open the menu → Shop and buy x2 Plasma ammo.', credits: 2000, aether: 20 },
 ];

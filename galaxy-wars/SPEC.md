@@ -108,6 +108,38 @@ New pilots get a Sparrow, 1× PL-1, 1× SG-1, 2,000 credits and 100 rounds of x2
 - **PvP rules:** Players can damage each other only if they're in different factions and neither is
   in a safe zone. Same-faction damage is always off.
 
+### Weapons & rockets (v0.2.5)
+
+**Guns:** guns fire a volley every second at the selected target while Attack is on. Each gun has its own
+optimal and max range. Damage is full up to optimal, falls linearly to 20% at max range, and is 0 beyond.
+
+| Class | Damage type | Role | Example (dmg/s, range) |
+|---|---|---|---|
+| Pulse | energy | balanced | PL-1 80, 450–650 |
+| Beam | energy | shield breaker (×1.6 vs shield, ×0.7 vs hull) | BL-1 90, 550–750 |
+| Gatling | kinetic | close-range hull shredder (×0.7 vs shield, ×1.45 vs hull) | GC-1 125, 250–450 |
+| Railgun | kinetic | long-range sniper | RG-1 105, 800–1000 |
+
+**Rockets:** rockets are shop items that you buy in packs. The rocket button toggles auto-fire. While it's
+on, the ship launches the selected type at the target whenever it's off cooldown and in range. Rockets are
+real homing projectiles with speed, turn rate and fuel, so they can be dodged, outrun with boost, or
+broken with flares.
+
+| Rocket | Damage | Speed | Cooldown | Notes |
+|---|---|---|---|---|
+| Dart | 700 | 780 | 3 s | starter, about 9× a PL-1 volley |
+| Hammer | 1,600 | 600 | 4 s | level 3, boost can outrun it |
+| Cluster | 1,100 | 560 | 5 s | level 5, 280 area (60% to others) |
+| Nova | 3,200 | 680 | 4 s | level 6, aether |
+| Leviathan Torpedo | 8,000 | 330 | 9 s | level 8, aether, 160 area |
+
+**Modules:** modules are active buttons with a cooldown, limited by the ship's module slots (1/2/3/3).
+Aegis Booster restores 60% shield. Repair Pulse repairs 35% hull over 5 s. Decoy Flares make incoming
+rockets lose lock. Reavers and the Hydra fire rockets too.
+
+**Controls:** tapping an enemy only selects it. Attack starts guns, and the rocket button arms rockets.
+"One-tap attack" stays available as a setting.
+
 ### NPCs
 
 | NPC | Hull | Shield | Damage | Speed | Behavior | Reward (XP / cr / ae) |

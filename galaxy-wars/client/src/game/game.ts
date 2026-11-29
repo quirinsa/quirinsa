@@ -10,6 +10,7 @@ import {
   LASER_RANGE,
   NPCS,
   PORTAL_RADIUS,
+  ROCKETS,
   SAFE_ZONE_RADIUS,
   SECTORS,
   SHIPS,
@@ -79,6 +80,8 @@ class EntView {
   flags = 0;
   size: number;
   shieldFlash = 0;
+  hitFlash = 0;
+  flashFx?: Sprite;
   lastHp = 100;
   /** pre-rendered rotation frames, if art exists for this ship/NPC */
   sheet: SpriteSet | null = null;
@@ -93,6 +96,9 @@ class EntView {
     } else if (def.k === EntKind.Npc) {
       tex = Tex.npc(def.t);
       size = (NPCS[def.t]?.size ?? 30) * 2.4;
+    } else if (def.k === EntKind.Rocket) {
+      tex = Tex.rocket(def.t, ROCKETS[def.t]?.color ?? 0xffb04a);
+      size = def.t === 'torpedo' ? 84 : 62;
     } else {
       tex = Tex.box(def.t);
       size = 56;
@@ -111,7 +117,7 @@ class EntView {
       this.accent.width = this.accent.height = this.sprite.width;
     }
 
-    if (def.k !== EntKind.Box) {
+    if (def.k === EntKind.Player || def.k === EntKind.Npc) {
       const color = def.k === EntKind.Player ? FACTIONS[def.f ?? 'nova'].color : NPCS[def.t]?.color ?? 0xff4444;
       this.engine = new Sprite(Tex.glow());
       this.engine.anchor.set(0.5);
@@ -127,6 +133,12 @@ class EntView {
       this.shieldFx.width = this.shieldFx.height = size * 1.25;
       this.shieldFx.alpha = 0;
       this.root.addChild(this.shieldFx);
+      this.flashFx = new Sprite(Tex.glow());
+      this.flashFx.anchor.set(0.5);
+      this.flashFx.blendMode = 'add';
+      this.flashFx.width = this.flashFx.height = size * 1.1;
+      this.flashFx.alpha = 0;
+      this.root.addChild(this.flashFx);
 
       const nl = def.k === EntKind.Npc ? npcLabel(def) : null;
       const name = def.k === EntKind.Player ? `[${def.lvl}] ${def.name}${def.title ? `\n«${def.title}»` : ''}` : nl!.text;
@@ -250,6 +262,8 @@ interface Beam {
   to: number;
   off: number;
   life: number;
+  max: number;
+  cls: string;
 }
 
 interface Rocket {
@@ -336,7 +350,7 @@ export class Game {
     }
     this.app.stage.addChild(...this.stars, this.bgFar, this.world, this.layerScreen);
     this.rangeRing = new Graphics();
-    this.rangeRing.circle(0, 0, LASER_RANGE).stroke({ color: 0xffffff, alpha: 0.35, width: 3 });
+    this.drawRangeRings();
     this.rangeRing.visible = false;
     this.stickGfx = new Graphics();
     this.stickGfx.visible = false;
@@ -546,6 +560,7 @@ export class Game {
       case 'pilot':
         state.pilot = m.pilot;
         for (const v of this.ents.values()) v.refreshThreat();
+        this.drawRangeRings();
         emit('pilot');
         break;
       case 'loot':
@@ -639,7 +654,7 @@ export class Game {
     let best: EntView | null = null;
     let bestD = Infinity;
     for (const v of this.ents.values()) {
-      if (v.def.k === EntKind.Box || v.def.i === state.myId) continue;
+      if (v.def.k === EntKind.Box || v.def.k === EntKind.Rocket || v.def.i === state.myId) continue;
       const r = Math.max(60, v.size * 0.6) + 24 / this.zoom;
       const d = Math.hypot(v.x - wx, v.y - wy);
       if (d < r && d < bestD) {
@@ -797,9 +812,10 @@ export class Game {
     t.tint = color;
     t.visible = true;
     t.alpha = 1;
-    t.scale.set((size / 48) * 0.6);
+    // constant on-screen size regardless of camera zoom, so numbers stay readable on phones
+    t.scale.set((size / 48) * (0.75 / this.zoom));
     t.position.set(x + (Math.random() - 0.5) * 30, y - 30);
-    this.texts.push({ t, life: 900, vy: -70 });
+    this.texts.push({ t, life: 1100, vy: -90 / this.zoom });
   }
 
   private warpFlash() {
@@ -815,51 +831,103 @@ export class Game {
         if (!from || !to) return;
         const shooter = this.ents.get(f.a);
         const isNpc = shooter?.def.k === EntKind.Npc;
-        const color = isNpc ? (NPCS[shooter!.def.t]?.color ?? 0xff4040) : AMMO[f.ammo].color;
-        const n = Math.min(3, Math.max(1, Math.ceil(f.n / 2)));
-        for (let i = 0; i < n; i++) {
-          const glow = this.pool.get(Tex.beam());
-          glow.anchor.set(0, 0.5);
-          glow.tint = color;
-          const core = this.pool.get(Tex.beam());
-          core.anchor.set(0, 0.5);
-          this.beams.push({ glow, core, from: f.a, to: f.b, off: (i - (n - 1) / 2) * 12, life: 170 });
+        const ammoColor = isNpc ? (NPCS[shooter!.def.t]?.color ?? 0xff4040) : AMMO[f.ammo].color;
+        const classes = f.w?.length ? f.w : ['pulse'];
+        const mine = f.a === state.myId;
+        const vol = mine ? 1 : this.near(from.x, from.y) * 0.6;
+        classes.forEach((cls, ci) => {
+          const off = (ci - (classes.length - 1) / 2) * 14;
+          if (cls === 'gatling') {
+            // tracer rounds that visibly travel to the target
+            const ang = Math.atan2(to.y - from.y, to.x - from.x);
+            const d = Math.hypot(to.x - from.x, to.y - from.y);
+            for (let k = 0; k < 6; k++) {
+              const sp = 1800;
+              this.particle(Tex.glow(), from.x - Math.sin(ang) * off, from.y + Math.cos(ang) * off, {
+                vx: Math.cos(ang) * sp + (Math.random() - 0.5) * 80,
+                vy: Math.sin(ang) * sp + (Math.random() - 0.5) * 80,
+                size: 16,
+                life: Math.min(500, (d / sp) * 1000) + k * 25,
+                tint: 0xffd27a,
+              });
+            }
+            if (vol > 0) sfx('gatling', vol);
+          } else {
+            const life = cls === 'beam' ? 650 : cls === 'rail' ? 320 : 260;
+            const color = cls === 'rail' ? 0xd8f4ff : cls === 'beam' ? (isNpc ? ammoColor : 0x5ab8ff) : ammoColor;
+            const n = cls === 'pulse' ? Math.min(3, Math.max(1, Math.ceil(f.n / 2))) : 1;
+            for (let k = 0; k < n; k++) {
+              const glow = this.pool.get(Tex.beam());
+              glow.anchor.set(0, 0.5);
+              glow.tint = color;
+              const core = this.pool.get(Tex.beam());
+              core.anchor.set(0, 0.5);
+              this.beams.push({ glow, core, from: f.a, to: f.b, off: off + (k - (n - 1) / 2) * 12, life, max: life, cls });
+            }
+            if (vol > 0) sfx(cls === 'rail' ? 'rail' : cls === 'beam' ? 'beam' : f.ammo === 'x3' ? 'laser3' : f.ammo === 'x2' ? 'laser2' : isNpc ? 'npcLaser' : 'laser1', vol);
+          }
+        });
+        // muzzle flash at the shooter, impact sparks at the target
+        this.particle(Tex.glow(), from.x, from.y, { size: 70, life: 140, tint: ammoColor });
+        for (let k = 0; k < 6; k++) {
+          const a = Math.random() * Math.PI * 2;
+          this.particle(Tex.glow(), to.x, to.y, { vx: Math.cos(a) * 220, vy: Math.sin(a) * 220, size: 12, life: 260, tint: 0xfff2c8, grow: -0.7, optional: true });
         }
-        this.particle(Tex.glow(), from.x, from.y, { size: 50, life: 120, tint: color });
-        if (f.a === state.myId) {
-          haptic('light');
-          sfx(f.ammo === 'x3' ? 'laser3' : f.ammo === 'x2' ? 'laser2' : 'laser1');
-        } else {
-          const vol = this.near(from.x, from.y);
-          if (vol > 0) sfx(isNpc ? 'npcLaser' : 'laser1', vol * 0.6);
-        }
+        if (mine) haptic('light');
         if (f.b === state.myId) this.attackers.set(f.a, performance.now());
         break;
       }
-      case 'rocket': {
-        const from = this.pos(f.a);
-        if (!from) return;
-        const s = this.pool.get(Tex.glow());
-        s.tint = 0xffb050;
-        s.width = s.height = 40;
-        this.rockets.push({ s, from: { x: from.x, y: from.y }, to: f.b, t: 0 });
-        sfx('rocket', Math.max(0.3, this.near(from.x, from.y)));
+      case 'blast': {
+        this.rocketBlast(f.x, f.y, f.radius, f.color ?? 0xffa040, !!f.big);
         break;
       }
+      case 'fizzle':
+        this.particle(Tex.glow(), f.x, f.y, { size: 60, life: 500, tint: 0x9098a8, grow: 1.2, alpha: 0.5 });
+        break;
+      case 'module': {
+        const v = this.pos(f.id);
+        if (!v) return;
+        const mine = f.id === state.myId;
+        if (f.m === 'shieldBoost') {
+          this.particle(Tex.ring(), v.x, v.y, { size: 80, life: 600, tint: 0x4aa8ff, grow: 3 });
+          this.particle(Tex.glow(), v.x, v.y, { size: 220, life: 500, tint: 0x4aa8ff, grow: 0.4, alpha: 0.6 });
+          if (mine) sfx('shieldUp');
+        } else if (f.m === 'repair') {
+          for (let k = 0; k < 16; k++) {
+            const a = (k / 16) * Math.PI * 2;
+            this.particle(Tex.glow(), v.x + Math.cos(a) * 50, v.y + Math.sin(a) * 50, { vx: 0, vy: -60, size: 18, life: 900, tint: 0x5dff9a, grow: -0.5 });
+          }
+          if (mine) sfx('repair');
+        } else if (f.m === 'flare') {
+          for (let k = 0; k < 10; k++) {
+            const a = Math.random() * Math.PI * 2;
+            this.particle(Tex.glow(), v.x, v.y, { vx: Math.cos(a) * 320, vy: Math.sin(a) * 320, size: 34, life: 1100, tint: 0xfff0a0, grow: -0.4 });
+          }
+          if (this.near(v.x, v.y) > 0) sfx('flare', this.near(v.x, v.y));
+        }
+        break;
+      }
+      case 'rocket':
+        break;
       case 'hit': {
         const v = this.pos(f.id);
         if (!v) return;
         const ev = this.ents.get(f.id);
-        if (ev && ev.sh > 0) ev.shieldFlash = 1;
+        const shieldPart = f.s ?? 0;
+        const hullPart = f.dmg - shieldPart;
+        if (ev && shieldPart > 0) ev.shieldFlash = 1;
+        if (ev) ev.hitFlash = 1;
         const mine = f.id === state.myId;
-        if (f.crit) {
-          this.floatText(v.x, v.y, f.dmg.toLocaleString('en-US') + '!', mine ? '#ff3a3a' : '#ff9a2a', 46);
-          this.particle(Tex.ring(), v.x, v.y, { size: 40, life: 260, tint: 0xffa83a, grow: 3 });
-        } else this.floatText(v.x, v.y, f.dmg.toLocaleString('en-US'), mine ? '#ff5a5a' : '#fff3a0', mine ? 30 : 32);
+        const big = f.r ? 1.5 : 1;
+        const bang = f.crit ? '!' : '';
+        if (hullPart > 0) this.floatText(v.x, v.y, Math.round(hullPart).toLocaleString('en-US') + bang, mine ? '#ff4a4a' : f.r ? '#ffb347' : f.crit ? '#ff9a2a' : '#fff3a0', (f.crit ? 44 : 32) * big);
+        if (shieldPart > 0) this.floatText(v.x + 34, v.y - 14, Math.round(shieldPart).toLocaleString('en-US') + bang, mine ? '#8ac8ff' : '#6ad2ff', (f.crit ? 38 : 28) * big);
+        if (f.crit) this.particle(Tex.ring(), v.x, v.y, { size: 40, life: 260, tint: 0xffa83a, grow: 3 });
         if (mine) {
           haptic('medium');
           sfx('hurt');
-        } else if (this.near(v.x, v.y) > 0) sfx(f.crit ? 'crit' : ev && ev.sh > 0 ? 'shieldHit' : 'hit', this.near(v.x, v.y));
+          if (f.r) this.shake = Math.min(20, this.shake + 8);
+        } else if (!f.r && this.near(v.x, v.y) > 0) sfx(f.crit ? 'crit' : shieldPart > hullPart ? 'shieldHit' : 'hit', this.near(v.x, v.y));
         break;
       }
       case 'boom': {
@@ -877,6 +945,44 @@ export class Game {
         if (this.near(f.x, f.y) > 0.8) sfx('pickup');
         break;
     }
+  }
+
+  /** Rocket explosion: bigger and brighter than a laser hit, sized to the blast radius. */
+  private rocketBlast(x: number, y: number, radius: number, color: number, big: boolean) {
+    const glow = Tex.glow();
+    this.particle(glow, x, y, { size: radius * 3.2, life: 320, tint: 0xfff6dc, grow: 0.3 });
+    this.particle(glow, x, y, { size: radius * 2.2, life: 650, tint: color, grow: 0.5, alpha: 0.9 });
+    this.particle(Tex.ring(), x, y, { size: 40, life: 520, tint: color, grow: (radius * 2.4) / 40 });
+    const n = big ? 40 : 24;
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = radius * (1.5 + Math.random() * 2.5);
+      this.particle(glow, x, y, { vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, size: 14 + Math.random() * 26, life: 450 + Math.random() * 600, tint: Math.random() < 0.5 ? color : 0xffd27a, grow: -0.6, optional: i > 10 });
+    }
+    for (let i = 0; i < 6; i++) this.particle(glow, x + (Math.random() - 0.5) * radius, y + (Math.random() - 0.5) * radius, { size: radius * 1.2, life: 1400, tint: 0x6a6f7a, grow: 0.9, alpha: 0.3, optional: true });
+    const d = Math.hypot(x - this.me.x, y - this.me.y);
+    if (d < 1100) {
+      this.shake = Math.min(22, this.shake + (big ? 12 : 6) * (1 - d / 1100));
+      sfx(big ? 'bigBoom' : 'boom', Math.max(0.3, 1 - d / 1100));
+      haptic(big ? 'heavy' : 'medium');
+    }
+  }
+
+  /** Optimal + max range of the equipped guns. */
+  myRange() {
+    const p = state.pilot;
+    if (!p) return { optimal: LASER_RANGE, max: LASER_RANGE };
+    const st = shipStats(p.ship, p.loadout, p.skills);
+    return { optimal: st.optimal, max: st.maxRange };
+  }
+
+  private drawRangeRings() {
+    if (!this.rangeRing) return;
+    const { optimal, max } = this.myRange();
+    const g = this.rangeRing;
+    g.clear();
+    g.circle(0, 0, max).stroke({ color: 0xffffff, alpha: 0.18, width: 3 });
+    if (optimal < max - 20) g.circle(0, 0, optimal).stroke({ color: 0xffffff, alpha: 0.35, width: 3 });
   }
 
   /** 0..1 volume falloff by distance from our ship. */
@@ -908,7 +1014,7 @@ export class Game {
   hostiles(): EntView[] {
     const out: EntView[] = [];
     for (const v of this.ents.values()) {
-      if (v.def.i === state.myId || v.def.k === EntKind.Box) continue;
+      if (v.def.i === state.myId || v.def.k === EntKind.Box || v.def.k === EntKind.Rocket) continue;
       if (v.def.k === EntKind.Player && v.def.f === state.pilot?.faction) continue;
       out.push(v);
     }
@@ -1018,6 +1124,15 @@ export class Game {
         v.a = me.a;
       } else v.interpolate(renderT);
       v.root.position.set(v.x, v.y);
+      if (v.def.k === EntKind.Rocket) {
+        v.body.rotation = v.a;
+        const col = ROCKETS[v.def.t]?.color ?? 0xffb04a;
+        const tx = v.x - Math.cos(v.a) * v.size * 0.3;
+        const ty = v.y - Math.sin(v.a) * v.size * 0.3;
+        this.particle(Tex.glow(), tx, ty, { size: 30, life: 380, tint: col, grow: -0.6, alpha: 0.85 });
+        this.particle(Tex.glow(), tx, ty, { size: 40, life: 900, tint: 0x8890a0, grow: 0.8, alpha: 0.25, optional: true });
+        continue;
+      }
       if (v.def.k === EntKind.Box) {
         v.sprite.rotation += dt * 1.5;
         v.sprite.scale.set((v.size / 96) * (1 + Math.sin(performance.now() / 250 + v.def.i) * 0.08));
@@ -1056,7 +1171,12 @@ export class Game {
       }
       if (v.shieldFx) {
         v.shieldFlash = Math.max(0, v.shieldFlash - dt * 4);
-        v.shieldFx.alpha = v.shieldFlash * 0.8;
+        v.shieldFx.alpha = v.shieldFlash * 0.9;
+        v.shieldFx.scale.set((v.size * 1.25) / 256 * (1 + (1 - v.shieldFlash) * 0.15));
+      }
+      if (v.flashFx) {
+        v.hitFlash = Math.max(0, v.hitFlash - dt * 7);
+        v.flashFx.alpha = v.hitFlash * 0.55;
       }
       v.root.alpha = (v.flags & FLAG_JUMPING) !== 0 ? 0.5 + Math.sin(performance.now() / 50) * 0.3 : 1;
       if (v.hp !== v.lastHp || v.bars?.width === 0) {
@@ -1097,16 +1217,18 @@ export class Game {
       const nx = -Math.sin(ang) * b.off;
       const ny = Math.cos(ang) * b.off;
       const len = Math.hypot(to.x - from.x, to.y - from.y);
-      const k = b.life / 170;
+      const k = b.life / b.max;
+      const thick = b.cls === 'rail' ? [26, 4] : b.cls === 'beam' ? [16 + Math.sin(performance.now() / 40) * 4, 6] : [28, 8];
+      const alpha = b.cls === 'beam' ? Math.min(1, k * 2.5) : k;
       for (const [s, th] of [
-        [b.glow, 18],
-        [b.core, 5],
+        [b.glow, thick[0]],
+        [b.core, thick[1]],
       ] as const) {
         s.position.set(from.x + nx, from.y + ny);
         s.rotation = ang;
         s.width = len;
         s.height = th * (0.6 + 0.4 * k);
-        s.alpha = k;
+        s.alpha = alpha;
       }
       return true;
     });
@@ -1176,7 +1298,7 @@ export class Game {
 
     // laser range ring while a target is locked
     if (t && me.init) {
-      const inRange = Math.hypot(t.x - me.x, t.y - me.y) <= LASER_RANGE;
+      const inRange = Math.hypot(t.x - me.x, t.y - me.y) <= this.myRange().max;
       this.rangeRing.visible = true;
       this.rangeRing.position.set(me.x, me.y);
       this.rangeRing.tint = inRange ? 0x5dff9a : 0xff5a5a;
@@ -1290,7 +1412,8 @@ export class Game {
     const out: { x: number; y: number; c: string; r: number }[] = [];
     for (const v of this.ents.values()) {
       if (v.def.i === state.myId) continue;
-      if (v.def.k === EntKind.Box) out.push({ x: v.x, y: v.y, c: '#ffe27a', r: 1.2 });
+      if (v.def.k === EntKind.Rocket) out.push({ x: v.x, y: v.y, c: '#ffb04a', r: 0.9 });
+      else if (v.def.k === EntKind.Box) out.push({ x: v.x, y: v.y, c: '#ffe27a', r: 1.2 });
       else if (v.def.k === EntKind.Npc) out.push({ x: v.x, y: v.y, c: '#ff4a5a', r: 1.8 });
       else out.push({ x: v.x, y: v.y, c: v.def.f === state.pilot?.faction ? '#7dff9b' : FACTIONS[v.def.f ?? 'nova'].css, r: 2.4 });
     }
@@ -1302,6 +1425,6 @@ export class Game {
     if (tid === null || tid === undefined) return null;
     const v = this.ents.get(tid);
     if (!v) return null;
-    return { def: v.def, hp: v.hp, sh: v.sh, dist: Math.hypot(v.x - this.me.x, v.y - this.me.y), inRange: Math.hypot(v.x - this.me.x, v.y - this.me.y) <= LASER_RANGE };
+    return { def: v.def, hp: v.hp, sh: v.sh, dist: Math.hypot(v.x - this.me.x, v.y - this.me.y), inRange: Math.hypot(v.x - this.me.x, v.y - this.me.y) <= this.myRange().max, optimal: Math.hypot(v.x - this.me.x, v.y - this.me.y) <= this.myRange().optimal };
   }
 }

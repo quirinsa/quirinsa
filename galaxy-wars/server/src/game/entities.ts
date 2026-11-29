@@ -1,4 +1,4 @@
-import type { AmmoId, FactionId, NpcDef, PilotProfile, ServerMsg } from '@gw/shared';
+import type { AmmoId, FactionId, ItemDef, NpcDef, PilotProfile, RocketDef, ServerMsg } from '@gw/shared';
 import { EntKind } from '@gw/shared';
 
 let nextId = 1;
@@ -40,6 +40,14 @@ export interface Player extends ShipBase {
   faction: FactionId;
   laserDamage: number;
   laserCount: number;
+  /** equipped guns with skill multipliers applied */
+  guns: ItemDef[];
+  maxRange: number;
+  rocketsOn: boolean;
+  rocketType: string;
+  moduleReadyAt: Record<string, number>;
+  repairUntil: number;
+  repairPerSec: number;
   ammo: AmmoId;
   rocketReadyAt: number;
   boostReadyAt: number;
@@ -70,6 +78,18 @@ export interface Npc extends ShipBase {
   chaseId: number | null;
   orbitDir: number;
   damagers: Map<number, number>;
+  nextRocketAt: number;
+}
+
+/** A homing projectile. */
+export interface Rocket extends Base {
+  kind: EntKind.Rocket;
+  def: RocketDef;
+  ownerId: number;
+  targetId: number | null;
+  /** seconds of fuel left */
+  life: number;
+  damage: number;
 }
 
 export type BoxType = 'credits' | 'aether' | 'ammo';
@@ -80,7 +100,7 @@ export interface Box extends Base {
   amount: number;
 }
 
-export type Ent = Player | Npc | Box;
+export type Ent = Player | Npc | Box | Rocket;
 export type Ship = Player | Npc;
 
-export const isShip = (e: Ent): e is Ship => e.kind !== EntKind.Box;
+export const isShip = (e: Ent): e is Ship => e.kind === EntKind.Player || e.kind === EntKind.Npc;

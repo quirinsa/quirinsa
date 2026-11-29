@@ -349,6 +349,60 @@ export const Tex = {
       }),
     );
   },
+  /** Small missile sprite facing +x; color = warhead/fin color. */
+  rocket(id: string, color: number) {
+    return cached(`rocket:${id}`, () =>
+      canvasTex(128, (ctx, s) => {
+        ctx.translate(s / 2, s / 2);
+        const big = id === 'torpedo';
+        const L = big ? 50 : 40;
+        const W = big ? 11 : 7;
+        // exhaust glow
+        const g = ctx.createRadialGradient(-L * 0.55, 0, 0, -L * 0.55, 0, 22);
+        g.addColorStop(0, 'rgba(255,255,255,1)');
+        g.addColorStop(0.35, rgba(color, 0.9));
+        g.addColorStop(1, rgba(color, 0));
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(-L * 0.55, 0, 22, 0, Math.PI * 2);
+        ctx.fill();
+        // fins
+        ctx.fillStyle = hex(color);
+        ctx.beginPath();
+        ctx.moveTo(-L * 0.45, 0);
+        ctx.lineTo(-L * 0.55, W * 1.9);
+        ctx.lineTo(-L * 0.2, W);
+        ctx.lineTo(-L * 0.2, -W);
+        ctx.lineTo(-L * 0.55, -W * 1.9);
+        ctx.closePath();
+        ctx.fill();
+        // body
+        const b = ctx.createLinearGradient(0, -W, 0, W);
+        b.addColorStop(0, '#5a6578');
+        b.addColorStop(0.45, '#e8eef8');
+        b.addColorStop(1, '#3a4252');
+        ctx.fillStyle = b;
+        ctx.beginPath();
+        ctx.moveTo(L * 0.5, 0);
+        ctx.quadraticCurveTo(L * 0.35, -W, L * 0.1, -W);
+        ctx.lineTo(-L * 0.45, -W);
+        ctx.lineTo(-L * 0.45, W);
+        ctx.lineTo(L * 0.1, W);
+        ctx.quadraticCurveTo(L * 0.35, W, L * 0.5, 0);
+        ctx.fill();
+        // warhead tip
+        ctx.fillStyle = hex(color);
+        ctx.shadowColor = hex(color);
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.moveTo(L * 0.5, 0);
+        ctx.quadraticCurveTo(L * 0.42, -W * 0.7, L * 0.28, -W * 0.8);
+        ctx.lineTo(L * 0.28, W * 0.8);
+        ctx.quadraticCurveTo(L * 0.42, W * 0.7, L * 0.5, 0);
+        ctx.fill();
+      }),
+    );
+  },
   glow() {
     return cached('glow', () =>
       canvasTex(128, (ctx, s) => {

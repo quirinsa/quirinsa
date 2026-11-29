@@ -4,6 +4,7 @@ import type { Mission } from './progression';
 export interface Loadout {
   lasers: string[];
   gens: string[];
+  modules: string[];
 }
 
 /** Persistent pilot profile as seen by the owning client. */
@@ -22,6 +23,8 @@ export interface PilotProfile {
   items: Record<string, number>;
   loadout: Loadout;
   ammo: Record<AmmoId, number>;
+  /** rocket type id -> count */
+  rockets: Record<string, number>;
   stats: PilotStats;
   achievements: string[];
   /** achievement id whose title is displayed */
@@ -48,6 +51,7 @@ export enum EntKind {
   Player = 0,
   Npc = 1,
   Box = 2,
+  Rocket = 3,
 }
 
 /** Sent once when an entity enters a client's view. */
@@ -75,9 +79,14 @@ export const FLAG_SAFE = 4;
 export const FLAG_JUMPING = 8;
 
 export type Fx =
-  | { k: 'laser'; a: number; b: number; ammo: AmmoId; n: number }
+  /** w: weapon classes that fired in this volley */
+  | { k: 'laser'; a: number; b: number; ammo: AmmoId; n: number; w?: string[] }
   | { k: 'rocket'; a: number; b: number }
-  | { k: 'hit'; id: number; dmg: number; crit?: 1 }
+  /** dmg = total; s = portion that hit shields; r = from a rocket */
+  | { k: 'hit'; id: number; dmg: number; crit?: 1; s?: number; r?: 1 }
+  | { k: 'blast'; x: number; y: number; radius: number; big?: 1; color?: number }
+  | { k: 'fizzle'; x: number; y: number }
+  | { k: 'module'; id: number; m: string }
   | { k: 'boom'; id: number; x: number; y: number; big?: boolean }
   | { k: 'pickup'; id: number; x: number; y: number };
 
@@ -89,6 +98,11 @@ export interface SelfState {
   ammo: AmmoId;
   /** ms remaining */
   rocketCd: number;
+  rocketCdMax: number;
+  rocketsOn: boolean;
+  rocketType: string;
+  /** equipped active modules with remaining cooldown */
+  modules: { id: string; cd: number; max: number }[];
   boostCd: number;
   target: number | null;
   attacking: boolean;
@@ -109,6 +123,9 @@ export type ClientMsg =
   | { t: 'attack'; on: boolean }
   | { t: 'ammo'; ammo: AmmoId }
   | { t: 'ability'; a: 'rocket' | 'boost' }
+  | { t: 'rockets'; on: boolean }
+  | { t: 'rocketType'; id: string }
+  | { t: 'module'; index: number }
   | { t: 'jump' }
   | { t: 'respawn' }
   | { t: 'chat'; text: string }

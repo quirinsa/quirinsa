@@ -50,6 +50,8 @@ export interface ShipDef {
   laserSlots: number;
   genSlots: number;
   speed: number;
+  /** active module slots (shield booster, repair pulse, flares …) */
+  moduleSlots: number;
   /** pilot level required to buy */
   minLevel: number;
   /** visual scale for renderer */
@@ -58,32 +60,68 @@ export interface ShipDef {
 }
 
 export const SHIPS: Record<string, ShipDef> = {
-  sparrow: { id: 'sparrow', name: 'Sparrow', price: 0, currency: 'credits', hull: 4000, laserSlots: 1, genSlots: 1, speed: 320, minLevel: 1, size: 34, desc: 'Nimble starter scout.' },
-  falcon: { id: 'falcon', name: 'Falcon', price: 25000, currency: 'credits', hull: 12000, laserSlots: 3, genSlots: 3, speed: 300, minLevel: 3, size: 42, desc: 'Reliable frontline fighter.' },
-  phantom: { id: 'phantom', name: 'Phantom', price: 5000, currency: 'aether', hull: 20000, laserSlots: 5, genSlots: 4, speed: 345, minLevel: 6, size: 46, desc: 'Fast striker with a deadly bite.' },
-  warden: { id: 'warden', name: 'Warden', price: 20000, currency: 'aether', hull: 48000, laserSlots: 8, genSlots: 8, speed: 270, minLevel: 10, size: 60, desc: 'Flagship-class battle cruiser.' },
+  sparrow: { id: 'sparrow', name: 'Sparrow', price: 0, currency: 'credits', hull: 4000, laserSlots: 1, genSlots: 1, speed: 320, moduleSlots: 1, minLevel: 1, size: 34, desc: 'Nimble starter scout.' },
+  falcon: { id: 'falcon', name: 'Falcon', price: 25000, currency: 'credits', hull: 12000, laserSlots: 3, genSlots: 3, speed: 300, moduleSlots: 2, minLevel: 3, size: 42, desc: 'Reliable frontline fighter.' },
+  phantom: { id: 'phantom', name: 'Phantom', price: 5000, currency: 'aether', hull: 20000, laserSlots: 5, genSlots: 4, speed: 345, moduleSlots: 3, minLevel: 6, size: 46, desc: 'Fast striker with a deadly bite.' },
+  warden: { id: 'warden', name: 'Warden', price: 20000, currency: 'aether', hull: 48000, laserSlots: 8, genSlots: 8, speed: 270, moduleSlots: 3, minLevel: 10, size: 60, desc: 'Flagship-class battle cruiser.' },
 };
 export const SHIP_IDS = Object.keys(SHIPS);
 
-export type ItemKind = 'laser' | 'gen';
+export type ItemKind = 'laser' | 'gen' | 'module';
+/** visual + behavior family of a gun */
+export type WeaponClass = 'pulse' | 'beam' | 'gatling' | 'rail';
+export type DamageType = 'energy' | 'kinetic';
+export type ModuleEffect = 'shieldBoost' | 'repair' | 'flare';
+
 export interface ItemDef {
   id: string;
   kind: ItemKind;
   name: string;
   price: number;
   currency: Currency;
-  /** damage per shot for lasers, shield points for gens */
+  /** damage per volley for guns, shield points for gens, effect strength for modules */
   value: number;
   minLevel: number;
   desc: string;
+  // ---- guns ('laser' kind = any ship gun)
+  cls?: WeaponClass;
+  dmgType?: DamageType;
+  /** full damage up to this distance */
+  optimal?: number;
+  /** no damage beyond this distance; linear falloff between optimal and range */
+  range?: number;
+  /** multipliers vs shield / hull (damage type flavor) */
+  vsShield?: number;
+  vsHull?: number;
+  // ---- modules
+  effect?: ModuleEffect;
+  cooldown?: number;
 }
 
+const gun = (id: string, cls: WeaponClass, dmgType: DamageType, name: string, price: number, currency: Currency, value: number, minLevel: number, optimal: number, range: number, vsShield: number, vsHull: number, blurb: string): ItemDef => ({
+  id, kind: 'laser', cls, dmgType, name, price, currency, value, minLevel, optimal, range, vsShield, vsHull, desc: blurb,
+});
+
 export const ITEMS: Record<string, ItemDef> = {
-  pl1: { id: 'pl1', kind: 'laser', name: 'PL-1 Pulse Laser', price: 2000, currency: 'credits', value: 80, minLevel: 1, desc: '80 dmg / shot' },
-  pl2: { id: 'pl2', kind: 'laser', name: 'PL-2 Pulse Laser', price: 12000, currency: 'credits', value: 120, minLevel: 4, desc: '120 dmg / shot' },
-  pl3: { id: 'pl3', kind: 'laser', name: 'PL-3 Prism Laser', price: 1500, currency: 'aether', value: 170, minLevel: 7, desc: '170 dmg / shot' },
+  // Pulse lasers: balanced energy guns, the all-rounders
+  pl1: gun('pl1', 'pulse', 'energy', 'PL-1 Pulse Laser', 2000, 'credits', 80, 1, 450, 650, 1.2, 0.9, 'Balanced all-rounder.'),
+  pl2: gun('pl2', 'pulse', 'energy', 'PL-2 Pulse Laser', 12000, 'credits', 120, 4, 450, 650, 1.2, 0.9, 'Balanced all-rounder.'),
+  pl3: gun('pl3', 'pulse', 'energy', 'PL-3 Prism Laser', 1500, 'aether', 170, 7, 480, 680, 1.2, 0.9, 'Top-tier all-rounder.'),
+  // Beam lasers: shield breakers with long reach
+  bl1: gun('bl1', 'beam', 'energy', 'BL-1 Lance Beam', 9000, 'credits', 90, 3, 550, 750, 1.6, 0.7, 'Shreds shields, weak vs hull.'),
+  bl2: gun('bl2', 'beam', 'energy', 'BL-2 Lance Beam', 1200, 'aether', 140, 6, 580, 780, 1.6, 0.7, 'Shreds shields, weak vs hull.'),
+  // Gatlings: close-range hull shredders
+  gc1: gun('gc1', 'gatling', 'kinetic', 'GC-1 Gatling', 8000, 'credits', 125, 2, 250, 450, 0.7, 1.45, 'Close range hull shredder.'),
+  gc2: gun('gc2', 'gatling', 'kinetic', 'GC-2 Gatling', 1300, 'aether', 190, 6, 260, 470, 0.7, 1.45, 'Close range hull shredder.'),
+  // Railgun: long-range sniper
+  rg1: gun('rg1', 'rail', 'kinetic', 'RG-1 Railgun', 18000, 'credits', 105, 5, 800, 1000, 0.9, 1.2, 'Long-range sniper.'),
+  // Shield generators
   sg1: { id: 'sg1', kind: 'gen', name: 'SG-1 Shield Gen', price: 4000, currency: 'credits', value: 2000, minLevel: 1, desc: '+2,000 shield' },
   sg2: { id: 'sg2', kind: 'gen', name: 'SG-2 Shield Gen', price: 1800, currency: 'aether', value: 4500, minLevel: 5, desc: '+4,500 shield' },
+  // Active modules (button + cooldown)
+  aegis: { id: 'aegis', kind: 'module', effect: 'shieldBoost', name: 'Aegis Booster', price: 6000, currency: 'credits', value: 0.6, cooldown: 40000, minLevel: 2, desc: 'Instantly restores 60% shield.' },
+  medic: { id: 'medic', kind: 'module', effect: 'repair', name: 'Repair Pulse', price: 9000, currency: 'credits', value: 0.35, cooldown: 60000, minLevel: 3, desc: 'Repairs 35% hull over 5 s.' },
+  flare: { id: 'flare', kind: 'module', effect: 'flare', name: 'Decoy Flares', price: 5000, currency: 'credits', value: 0, cooldown: 25000, minLevel: 1, desc: 'Incoming rockets lose their lock.' },
 };
 export const ITEM_IDS = Object.keys(ITEMS);
 
@@ -105,6 +143,40 @@ export const AMMO: Record<AmmoId, AmmoDef> = {
 export const AMMO_IDS: AmmoId[] = ['x1', 'x2', 'x3'];
 export const AMMO_PACK = 100;
 
+export interface RocketDef {
+  id: string;
+  name: string;
+  damage: number;
+  /** units/s */
+  speed: number;
+  /** homing turn rate, rad/s */
+  turn: number;
+  /** fuel in seconds; fizzles after */
+  life: number;
+  /** time between launches while auto-fire is on */
+  cooldown: number;
+  /** area damage radius (0 = single target) */
+  splash: number;
+  pack: number;
+  price: number;
+  currency: Currency;
+  minLevel: number;
+  color: number;
+  desc: string;
+}
+
+export const ROCKETS: Record<string, RocketDef> = {
+  dart: { id: 'dart', name: 'Dart Rocket', damage: 700, speed: 780, turn: 3.6, life: 1.6, cooldown: 3000, splash: 0, pack: 20, price: 1000, currency: 'credits', minLevel: 1, color: 0xffb04a, desc: 'Fast and agile. Hard to dodge.' },
+  hammer: { id: 'hammer', name: 'Hammer Rocket', damage: 1600, speed: 600, turn: 2.4, life: 2.2, cooldown: 4000, splash: 0, pack: 20, price: 4000, currency: 'credits', minLevel: 3, color: 0xff6a3a, desc: 'Heavy warhead. Boost can outrun it.' },
+  cluster: { id: 'cluster', name: 'Cluster Rocket', damage: 1100, speed: 560, turn: 2.2, life: 2.2, cooldown: 5000, splash: 280, pack: 10, price: 6000, currency: 'credits', minLevel: 5, color: 0xffe14a, desc: 'Bursts and hits everything nearby.' },
+  nova: { id: 'nova', name: 'Nova Rocket', damage: 3200, speed: 680, turn: 3.0, life: 2.0, cooldown: 4000, splash: 0, pack: 10, price: 120, currency: 'aether', minLevel: 6, color: 0xc06bff, desc: 'Premium high-yield warhead.' },
+  torpedo: { id: 'torpedo', name: 'Leviathan Torpedo', damage: 8000, speed: 330, turn: 1.2, life: 4.5, cooldown: 9000, splash: 160, pack: 5, price: 150, currency: 'aether', minLevel: 8, color: 0x4ff0ff, desc: 'Slow, devastating. Big targets can\'t escape.' },
+};
+export const ROCKET_IDS = Object.keys(ROCKETS);
+/** launch only when the target is within this fraction of the rocket's flight distance */
+export const ROCKET_LAUNCH_FACTOR = 0.8;
+export const rocketRange = (r: RocketDef) => r.speed * r.life * ROCKET_LAUNCH_FACTOR;
+
 export interface NpcDef {
   id: string;
   name: string;
@@ -119,14 +191,17 @@ export interface NpcDef {
   aether: number;
   size: number;
   color: number;
+  /** NPC fires this rocket type periodically */
+  rocket?: string;
+  rocketEvery?: number;
 }
 
 export const NPCS: Record<string, NpcDef> = {
   mite: { id: 'mite', name: 'Mite', hull: 500, shield: 200, damage: 25, speed: 280, aggressive: false, aggroRange: 0, xp: 400, credits: 400, aether: 2, size: 26, color: 0x9dff6a },
   skarn: { id: 'skarn', name: 'Skarn', hull: 1400, shield: 1000, damage: 70, speed: 300, aggressive: false, aggroRange: 0, xp: 800, credits: 900, aether: 4, size: 34, color: 0xffa04a },
-  reaver: { id: 'reaver', name: 'Reaver', hull: 8000, shield: 4000, damage: 170, speed: 260, aggressive: true, aggroRange: 450, xp: 3200, credits: 3500, aether: 15, size: 48, color: 0xff3d5a },
+  reaver: { id: 'reaver', name: 'Reaver', hull: 8000, shield: 4000, damage: 170, speed: 260, aggressive: true, aggroRange: 450, xp: 3200, credits: 3500, aether: 15, size: 48, color: 0xff3d5a, rocket: 'dart', rocketEvery: 9000 },
   wraith: { id: 'wraith', name: 'Wraith', hull: 12000, shield: 8000, damage: 260, speed: 370, aggressive: true, aggroRange: 550, xp: 6000, credits: 7000, aether: 25, size: 44, color: 0xb36bff },
-  hydra: { id: 'hydra', name: 'Hydra', hull: 60000, shield: 30000, damage: 520, speed: 210, aggressive: true, aggroRange: 600, xp: 25000, credits: 40000, aether: 150, size: 96, color: 0xff2e88 },
+  hydra: { id: 'hydra', name: 'Hydra', hull: 60000, shield: 30000, damage: 520, speed: 210, aggressive: true, aggroRange: 600, xp: 25000, credits: 40000, aether: 150, size: 96, color: 0xff2e88, rocket: 'hammer', rocketEvery: 5000 },
 };
 
 export interface PortalDef {
@@ -215,13 +290,12 @@ export const SECTOR_IDS = Object.keys(SECTORS);
 export const TICK_RATE = 20;
 export const LASER_RANGE = 650;
 export const LASER_COOLDOWN_MS = 1000;
-export const ROCKET_RANGE = 700;
-export const ROCKET_DAMAGE = 1200;
-export const ROCKET_COOLDOWN_MS = 4000;
 export const BOOST_MULT = 1.6;
 export const BOOST_DURATION_MS = 4000;
 export const BOOST_COOLDOWN_MS = 18000;
 export const SHIELD_ABSORB = 0.8;
+/** Repair Pulse module heals over this duration */
+export const REPAIR_PULSE_MS = 5000;
 export const SHIELD_REGEN_DELAY_MS = 5000;
 export const SHIELD_REGEN_PCT = 0.05;
 export const HULL_REPAIR_DELAY_MS = 10000;
@@ -249,6 +323,7 @@ export const STARTER = {
   credits: 2000,
   aether: 0,
   items: { pl1: 1, sg1: 1 } as Record<string, number>,
-  loadout: { lasers: ['pl1'], gens: ['sg1'] },
+  loadout: { lasers: ['pl1'], gens: ['sg1'], modules: [] as string[] },
   ammo: { x1: 0, x2: 100, x3: 0 } as Record<AmmoId, number>,
+  rockets: { dart: 30 } as Record<string, number>,
 };

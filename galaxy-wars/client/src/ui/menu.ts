@@ -1,4 +1,4 @@
-import { RESPEC_COST, SKILLS, skillPointsFree, ACHIEVEMENTS, AMMO, AMMO_PACK, FACTIONS, ITEMS, NPCS, SHIPS, SHIP_IDS, STREAK_REWARDS, formatNum, missionLabel, titleOf, type Currency, type FactionId, type Loadout } from '@gw/shared';
+import { DAMAGE_TYPE_LABEL, ROCKETS, rocketRange, type ItemDef, RESPEC_COST, SKILLS, skillPointsFree, ACHIEVEMENTS, AMMO, AMMO_PACK, FACTIONS, ITEMS, NPCS, SHIPS, SHIP_IDS, STREAK_REWARDS, formatNum, missionLabel, titleOf, type Currency, type FactionId, type Loadout } from '@gw/shared';
 import { api, legalUrl, serverUrl } from '../api';
 import { emit, on, state } from '../state';
 import type { Net } from '../net';
@@ -65,7 +65,7 @@ export function openMenu(net: Net, tab?: Tab) {
 function hangar(net: Net) {
   const p = state.pilot!;
   const ship = SHIPS[p.ship];
-  const lo: Loadout = { lasers: [...p.loadout.lasers], gens: [...p.loadout.gens] };
+  const lo: Loadout = { lasers: [...p.loadout.lasers], gens: [...p.loadout.gens], modules: [...(p.loadout.modules ?? [])] };
 
   const ships = h(
     'div',
@@ -100,7 +100,7 @@ function hangar(net: Net) {
     }),
   );
 
-  const slotRow = (kind: 'lasers' | 'gens', slots: number) =>
+  const slotRow = (kind: 'lasers' | 'gens' | 'modules', slots: number) =>
     h(
       'div',
       { class: 'slots' },
@@ -123,14 +123,14 @@ function hangar(net: Net) {
     );
 
   const used: Record<string, number> = {};
-  [...lo.lasers, ...lo.gens].forEach((id) => (used[id] = (used[id] ?? 0) + 1));
+  [...lo.lasers, ...lo.gens, ...lo.modules].forEach((id) => (used[id] = (used[id] ?? 0) + 1));
   const inv = Object.entries(p.items)
     .filter(([, n]) => n > 0)
     .map(([id, n]) => {
       const it = ITEMS[id];
       const free = n - (used[id] ?? 0);
-      const kind = it.kind === 'laser' ? 'lasers' : 'gens';
-      const max = it.kind === 'laser' ? ship.laserSlots : ship.genSlots;
+      const kind = it.kind === 'laser' ? 'lasers' : it.kind === 'gen' ? 'gens' : 'modules';
+      const max = it.kind === 'laser' ? ship.laserSlots : it.kind === 'gen' ? ship.genSlots : ship.moduleSlots;
       return h(
         'button',
         {
@@ -142,7 +142,7 @@ function hangar(net: Net) {
           },
         },
         h('b', {}, it.name),
-        h('small', {}, `${it.desc} · ${free} free / ${n}`),
+        h('small', {}, `${itemStats(it)} · ${free} free / ${n}`),
       );
     });
 
@@ -155,39 +155,113 @@ function hangar(net: Net) {
     slotRow('lasers', ship.laserSlots),
     h('h3', {}, `Generators  ${lo.gens.length}/${ship.genSlots}`),
     slotRow('gens', ship.genSlots),
+    h('h3', {}, `Modules  ${lo.modules.length}/${ship.moduleSlots}`),
+    slotRow('modules', ship.moduleSlots),
+    h('h3', {}, 'Rockets'),
+    h('p', { class: 'hint' }, ROCKET_IDS_OWNED(p).map((r) => `${ROCKETS[r].name}: ${formatNum(p.rockets[r] ?? 0)}`).join(' · ') || 'None — buy rockets in the Shop.'),
     h('h3', {}, 'Inventory — tap to equip'),
     h('div', { class: 'inv' }, ...inv),
   );
 }
 
+type ShopCat = 'weapons' | 'rockets' | 'defense' | 'modules' | 'ammo';
+let shopCat: ShopCat = 'weapons';
+
+const CLASS_LABEL: Record<string, string> = { pulse: 'Pulse', beam: 'Beam', gatling: 'Gatling', rail: 'Railgun' };
+
+/** One-line stat summary used in shop and hangar. */
+function itemStats(it: ItemDef) {
+  if (it.kind === 'laser') {
+    const vs = (it.vsShield ?? 1) > (it.vsHull ?? 1) ? 'strong vs shields' : 'strong vs hull';
+    return `${CLASS_LABEL[it.cls ?? 'pulse']} · ${it.value} dmg/s · ${DAMAGE_TYPE_LABEL[it.dmgType ?? 'energy']} (${vs}) · range ${it.optimal}–${it.range}`;
+  }
+  if (it.kind === 'gen') return it.desc;
+  return `${it.desc} · cooldown ${Math.round((it.cooldown ?? 0) / 1000)}s`;
+}
+
+const ROCKET_IDS_OWNED = (p: { rockets: Record<string, number> }) => Object.keys(ROCKETS).filter((r) => (p.rockets[r] ?? 0) > 0);
+
 function shop(net: Net) {
-  const lvl = state.pilot!.level;
-  const row = (name: string, desc: string, cost: number, cur: Currency, item: string, qty = 1, minLevel = 1) =>
+  const p = state.pilot!;
+  const lvl = p.level;
+  const equippedCount = (id: string) => [...p.loadout.lasers, ...p.loadout.gens, ...(p.loadout.modules ?? [])].filter((x) => x === id).length;
+  const row = (name: string, desc: string, cost: number, cur: Currency, item: string, opts: { qty?: number; minLevel?: number; badge?: string; owned?: string } = {}) =>
     h(
       'div',
       { class: 'shop-item' },
-      h('div', {}, h('b', {}, name), h('small', {}, desc)),
-      lvl < minLevel
-        ? h('span', { class: 'tag lock' }, `🔒 LEVEL ${minLevel}`)
-        : h('button', { class: 'btn buy', onclick: () => net.send({ t: 'buy', item, qty }) }, price(cost, cur)),
+      h(
+        'div',
+        { class: 'shop-main' },
+        h('b', {}, name, opts.badge ? h('span', { class: `badge-cls ${opts.badge.toLowerCase()}` }, opts.badge) : null),
+        h('small', {}, desc),
+        opts.owned ? h('small', { class: 'owned' }, opts.owned) : null,
+      ),
+      lvl < (opts.minLevel ?? 1)
+        ? h('span', { class: 'tag lock' }, `🔒 LEVEL ${opts.minLevel}`)
+        : h('button', { class: 'btn buy', onclick: () => net.send({ t: 'buy', item, qty: opts.qty ?? 1 }) }, price(cost, cur)),
     );
-  return h(
+  const itemRow = (it: ItemDef) =>
+    row(it.name, itemStats(it), it.price, it.currency, it.id, {
+      minLevel: it.minLevel,
+      badge: it.kind === 'laser' ? CLASS_LABEL[it.cls ?? 'pulse'] : undefined,
+      owned: (p.items[it.id] ?? 0) > 0 ? `owned ${p.items[it.id]} · equipped ${equippedCount(it.id)}` : undefined,
+    });
+
+  const cats: Record<ShopCat, string> = { weapons: 'Weapons', rockets: 'Rockets', defense: 'Shields', modules: 'Modules', ammo: 'Ammo' };
+  const body = h('div', {});
+  const render = () => {
+    const items = Object.values(ITEMS);
+    let content: (Node | null)[] = [];
+    if (shopCat === 'weapons') {
+      content = [
+        h('p', { class: 'hint' }, 'Energy weapons tear through shields, kinetic weapons through hull. Damage drops off between optimal and max range.'),
+        ...items.filter((i) => i.kind === 'laser').sort((a, b) => a.minLevel - b.minLevel).map(itemRow),
+      ];
+    } else if (shopCat === 'rockets') {
+      content = [
+        h('p', { class: 'hint' }, 'Turn rockets ON with the rocket button: they fire automatically at your target. Rockets fly and can be dodged — fast ships can outrun slow ones.'),
+        ...Object.values(ROCKETS).map((r) =>
+          row(
+            `${r.name} ×${r.pack}`,
+            `${formatNum(r.damage)} dmg${r.splash ? ` · area ${r.splash}` : ''} · speed ${r.speed} · range ${Math.round(rocketRange(r))} · every ${r.cooldown / 1000}s · ${r.desc}`,
+            r.price,
+            r.currency,
+            r.id,
+            { minLevel: r.minLevel, owned: (p.rockets[r.id] ?? 0) > 0 ? `you have ${formatNum(p.rockets[r.id])}` : undefined },
+          ),
+        ),
+      ];
+    } else if (shopCat === 'defense') {
+      content = items.filter((i) => i.kind === 'gen').map(itemRow);
+    } else if (shopCat === 'modules') {
+      content = [h('p', { class: 'hint' }, 'Active modules appear as buttons above your weapons. Each has a cooldown.'), ...items.filter((i) => i.kind === 'module').map(itemRow)];
+    } else {
+      content = (['x2', 'x3'] as const).map((a) =>
+        row(`${AMMO[a].name} ×${AMMO_PACK}`, `${AMMO[a].mult}× gun damage`, AMMO[a].packPrice, AMMO[a].currency, a, { owned: `you have ${formatNum(p.ammo[a] ?? 0)}` }),
+      );
+    }
+    body.replaceChildren(...content.filter((x): x is Node => !!x));
+  };
+  const seg = h(
     'div',
-    { class: 'shop' },
-    h('h3', {}, 'Lasers'),
-    ...Object.values(ITEMS)
-      .filter((i) => i.kind === 'laser')
-      .map((i) => row(i.name, i.desc, i.price, i.currency, i.id, 1, i.minLevel)),
-    h('h3', {}, 'Shield generators'),
-    ...Object.values(ITEMS)
-      .filter((i) => i.kind === 'gen')
-      .map((i) => row(i.name, i.desc, i.price, i.currency, i.id, 1, i.minLevel)),
-    h('h3', {}, 'Ammunition'),
-    ...(['x2', 'x3'] as const).map((a) =>
-      row(`${AMMO[a].name} ×${AMMO_PACK}`, `${AMMO[a].mult}× laser damage · you have ${formatNum(state.pilot?.ammo[a] ?? 0)}`, AMMO[a].packPrice, AMMO[a].currency, a),
+    { class: 'seg shop-cats' },
+    ...(Object.keys(cats) as ShopCat[]).map((c) =>
+      h(
+        'button',
+        {
+          class: c === shopCat ? 'active' : '',
+          onclick: (e: Event) => {
+            shopCat = c;
+            (e.currentTarget as HTMLElement).parentElement!.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b === e.currentTarget));
+            render();
+          },
+        },
+        cats[c],
+      ),
     ),
-    h('p', { class: 'hint' }, 'Ships are bought in the Hangar. New items auto-equip into free slots.'),
   );
+  render();
+  return h('div', { class: 'shop' }, seg, body, h('p', { class: 'hint' }, 'Ships are bought in the Hangar. New items auto-equip into free slots.'));
 }
 
 function pilots() {

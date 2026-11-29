@@ -404,3 +404,40 @@ input { font: inherit; -webkit-user-select: text; user-select: text; }
 .btn.plus { min-width: 48px; padding: 8px 10px; font-size: 18px; }
 .btn.plus:disabled { opacity: 0.35; }
 .respec { margin-top: 12px; display: inline-flex; align-items: center; gap: 6px; }
+
+/* ---------------------------------------------------------------- v0.2.5 combat HUD */
+.act-cluster { width: 250px; height: 214px; }
+.act-rocket { right: 104px; bottom: 6px; width: 64px; height: 64px; color: var(--rc, #ffcf8a); border-color: color-mix(in srgb, var(--rc, #ffcf8a) 60%, transparent); }
+.act-rocket svg { width: 40%; height: 40%; margin-top: -8px; }
+.act-rocket small { position: absolute; bottom: 9px; left: 0; right: 0; text-align: center; font-size: 10px; letter-spacing: 1.5px; z-index: 1; color: var(--muted); }
+.act-rocket.on { background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--rc) 75%, white), color-mix(in srgb, var(--rc) 45%, black)); color: #1a0d00; box-shadow: 0 0 26px color-mix(in srgb, var(--rc) 80%, transparent); animation: pulse 1.2s infinite; }
+.act-rocket.on small { color: #1a0d00; font-weight: 800; }
+.act-rtype { right: 112px; bottom: 82px; width: 50px; height: 50px; border-color: var(--rc, #ffb04a); color: var(--rc, #ffb04a); line-height: 1; text-align: center; }
+.act-rtype b { font-size: 10px; letter-spacing: 0.5px; display: block; }
+.act-rtype small { font-size: 12px; color: var(--text); display: block; margin-top: -12px; }
+.act-target { right: 180px; bottom: 12px; }
+.act-boost { right: 60px; bottom: 104px; }
+.act-ammo { right: 0; bottom: 104px; }
+.module-bar { display: flex; gap: 8px; justify-content: flex-end; }
+.module-bar .act { position: relative; width: 52px; height: 52px; }
+.module-bar .act svg { width: 50%; height: 50%; }
+.mod-shieldBoost { color: #6ac8ff; }
+.mod-repair { color: #7dff9b; }
+.mod-flare { color: #ffe36a; }
+.module-bar .act.ready { box-shadow: 0 0 14px rgba(160, 220, 255, 0.35); }
+.target-info { display: flex; justify-content: space-between; gap: 8px; margin-top: 5px; font-size: 12px; }
+.target-threat { font-weight: 800; letter-spacing: 1px; text-transform: uppercase; white-space: nowrap; }
+.target-stats { color: var(--muted); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shop-cats { margin-bottom: 10px; flex-wrap: wrap; }
+.shop-main { min-width: 0; }
+.shop-item small.owned { color: #8dffb5; }
+.badge-cls { font-size: 10px; letter-spacing: 1px; text-transform: uppercase; padding: 1px 6px; border-radius: 6px; margin-left: 6px; border: 1px solid var(--line); color: var(--muted); vertical-align: middle; }
+.badge-cls.pulse { color: #ff8a8a; border-color: rgba(255, 120, 120, 0.5); }
+.badge-cls.beam { color: #6ac8ff; border-color: rgba(100, 190, 255, 0.5); }
+.badge-cls.gatling { color: #ffd27a; border-color: rgba(255, 210, 120, 0.5); }
+.badge-cls.railgun { color: #d8f4ff; border-color: rgba(216, 244, 255, 0.5); }
+.slot.filled.modules { border-color: rgba(255, 227, 106, 0.7); background: rgba(255, 220, 90, 0.1); }
+@media (max-height: 430px) {
+  .act-cluster { transform: scale(0.8); }
+  .module-bar { zoom: 0.85; }
+}

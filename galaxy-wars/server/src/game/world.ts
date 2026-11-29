@@ -36,9 +36,11 @@ import {
   NPC_LEASH,
   PORTAL_RADIUS,
   PVP_HONOR,
-  ROCKET_COOLDOWN_MS,
-  ROCKET_DAMAGE,
-  ROCKET_RANGE,
+  REPAIR_PULSE_MS,
+  ROCKETS,
+  ROCKET_IDS,
+  rocketRange,
+  applyTypedDamage,
   SAFE_ZONE_RADIUS,
   SECTORS,
   SHIELD_REGEN_DELAY_MS,
@@ -46,12 +48,12 @@ import {
   SHIPS,
   TICK_RATE,
   VIEW_RADIUS,
-  applyDamage,
   autoEquip,
   clamp,
   dist2,
   formatNum,
   levelForXp,
+  rangeFalloff,
   shipStats,
   validateLoadout,
   type AmmoId,
@@ -66,7 +68,7 @@ import {
 import type { Db } from '../db';
 import { cleanChat } from '../moderation';
 import { checkAchievements, claimMission, normalizeProfile, onJoin, reroll, track, type ProgressCtx, type ProgressEvent } from './progress';
-import { isShip, newId, type Box, type BoxType, type Ent, type Npc, type Player, type Ship, type Sink } from './entities';
+import { isShip, newId, type Box, type BoxType, type Ent, type Npc, type Player, type Rocket, type Ship, type Sink } from './entities';
 
 const DT = 1 / TICK_RATE;
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
@@ -147,6 +149,7 @@ export class Sector {
       chaseId: null,
       orbitDir: Math.random() < 0.5 ? 1 : -1,
       damagers: new Map(),
+      nextRocketAt: 0,
     };
     this.ents.set(npc.id, npc);
   }
@@ -224,6 +227,13 @@ export class World {
       speed: stats.speed,
       laserDamage: stats.laserDamage,
       laserCount: stats.laserCount,
+      guns: stats.guns,
+      maxRange: stats.maxRange,
+      rocketsOn: false,
+      rocketType: ROCKET_IDS.find((r) => (profile.rockets[r] ?? 0) > 0) ?? 'dart',
+      moduleReadyAt: {},
+      repairUntil: 0,
+      repairPerSec: 0,
       destX: 0,
       destY: 0,
       targetId: null,
@@ -373,22 +383,24 @@ export class World {
         if (msg.a === 'boost' && this.now >= p.boostReadyAt) {
           p.boostUntil = this.now + BOOST_DURATION_MS;
           p.boostReadyAt = this.now + BOOST_COOLDOWN_MS;
-        } else if (msg.a === 'rocket' && this.now >= p.rocketReadyAt) {
-          const t = p.targetId !== null ? s.ents.get(p.targetId) : undefined;
-          if (!t || !isShip(t) || t.dead) return;
-          if (dist2(p.x, p.y, t.x, t.y) > ROCKET_RANGE ** 2) {
-            p.sink.send({ t: 'toast', text: 'Target out of rocket range', kind: 'error' });
-            return;
-          }
-          if (!this.canDamage(s, p, t)) return;
-          const mods = skillMods(p.profile.skills);
-          p.rocketReadyAt = this.now + ROCKET_COOLDOWN_MS * mods.rocketCooldown;
-          s.addFx({ k: 'rocket', a: p.id, b: t.id }, p.x, p.y);
-          const crit = Math.random() < CRIT_CHANCE;
-          this.damage(s, p, t, ROCKET_DAMAGE * mods.rocketDamage * rand(0.9, 1.1) * (crit ? CRIT_MULT : 1), crit);
+        } else if (msg.a === 'rocket') {
+          this.setRockets(p, !p.rocketsOn);
         }
         break;
       }
+      case 'rockets':
+        if (!p.dead) this.setRockets(p, !!msg.on);
+        break;
+      case 'rocketType': {
+        const r = ROCKETS[msg.id];
+        if (!r) return;
+        if ((p.profile.rockets[r.id] ?? 0) <= 0) return void p.sink.send({ t: 'toast', text: `No ${r.name}s left — buy more in the Shop`, kind: 'error' });
+        p.rocketType = r.id;
+        break;
+      }
+      case 'module':
+        this.useModule(s, p, Number(msg.index));
+        break;
       case 'jump': {
         if (p.dead || p.jumpAt) return;
         const idx = s.def.portals.findIndex((pt) => dist2(p.x, p.y, pt.x, pt.y) < PORTAL_RADIUS ** 2);
@@ -437,7 +449,7 @@ export class World {
         break;
       case 'equip': {
         if (this.inCombat(p)) return void p.sink.send({ t: 'toast', text: "Can't refit during combat", kind: 'error' });
-        const lo = { lasers: [...(msg.loadout?.lasers ?? [])], gens: [...(msg.loadout?.gens ?? [])] };
+        const lo = { lasers: [...(msg.loadout?.lasers ?? [])], gens: [...(msg.loadout?.gens ?? [])], modules: [...(msg.loadout?.modules ?? [])] };
         if (!validateLoadout(p.profile.ship, lo, p.profile.items)) return void p.sink.send({ t: 'toast', text: 'Invalid loadout', kind: 'error' });
         p.profile.loadout = lo;
         this.refreshStats(p);
@@ -516,6 +528,16 @@ export class World {
 
   private buy(p: Player, itemId: string, qtyRaw: number) {
     const qty = clamp(Math.floor(Number(qtyRaw) || 1), 1, 50);
+    const rocket = ROCKETS[itemId];
+    if (rocket) {
+      if (p.profile.level < rocket.minLevel) return void p.sink.send({ t: 'toast', text: `${rocket.name} requires level ${rocket.minLevel}`, kind: 'error' });
+      if (!this.pay(p, rocket.price * qty, rocket.currency)) return;
+      p.profile.rockets[rocket.id] = (p.profile.rockets[rocket.id] ?? 0) + rocket.pack * qty;
+      p.sink.send({ t: 'toast', text: `+${rocket.pack * qty} ${rocket.name}s`, kind: 'reward' });
+      this.track(p, { k: 'buy' });
+      p.sink.send({ t: 'pilot', pilot: p.profile });
+      return;
+    }
     if (itemId === 'x2' || itemId === 'x3') {
       const a = AMMO[itemId as AmmoId];
       if (!this.pay(p, a.packPrice * qty, a.currency)) return;
@@ -530,9 +552,10 @@ export class World {
       p.profile.items[item.id] = (p.profile.items[item.id] ?? 0) + qty;
       // auto-equip into free slots
       const ship = SHIPS[p.profile.ship];
-      const list = item.kind === 'laser' ? p.profile.loadout.lasers : p.profile.loadout.gens;
-      const slots = item.kind === 'laser' ? ship.laserSlots : ship.genSlots;
-      for (let i = 0; i < qty && list.length < slots; i++) list.push(item.id);
+      const lo = p.profile.loadout;
+      const list = item.kind === 'laser' ? lo.lasers : item.kind === 'gen' ? lo.gens : lo.modules;
+      const slots = item.kind === 'laser' ? ship.laserSlots : item.kind === 'gen' ? ship.genSlots : ship.moduleSlots;
+      for (let i = 0; i < qty && list.length < slots; i++) if (item.kind !== 'module' || !list.includes(item.id)) list.push(item.id);
       this.refreshStats(p);
       p.sink.send({ t: 'toast', text: `Purchased ${qty}× ${item.name}`, kind: 'reward' });
       this.track(p, { k: 'buy' });
@@ -564,6 +587,8 @@ export class World {
     p.speed = st.speed;
     p.laserDamage = st.laserDamage;
     p.laserCount = st.laserCount;
+    p.guns = st.guns;
+    p.maxRange = st.maxRange;
     p.hull = full ? st.maxHull : Math.max(1, Math.round(st.maxHull * hullPct));
     p.shield = full ? st.maxShield : Math.min(p.shield, st.maxShield);
   }
@@ -583,11 +608,24 @@ export class World {
     return true;
   }
 
-  damage(s: Sector, a: Ship, v: Ship, amount: number, crit = false) {
-    const dmg = Math.round(amount);
-    const r = applyDamage(v.hull, v.shield, dmg);
-    v.hull = r.hull;
-    v.shield = r.shield;
+  damage(s: Sector, a: Ship, v: Ship, amount: number, crit = false, opts: { vsShield?: number; vsHull?: number; rocket?: boolean } = {}) {
+    this.damageParts(s, a, v, [{ dmg: amount, vsShield: opts.vsShield ?? 1, vsHull: opts.vsHull ?? 1 }], crit, !!opts.rocket);
+  }
+
+  /** Apply several damage components (e.g. one per gun) as one hit with one damage number. */
+  damageParts(s: Sector, a: Ship, v: Ship, parts: { dmg: number; vsShield: number; vsHull: number }[], crit = false, rocket = false) {
+    if (v.dead) return;
+    let toShield = 0;
+    let toHull = 0;
+    for (const part of parts) {
+      const r = applyTypedDamage(v.hull, v.shield, part.dmg, part.vsShield, part.vsHull);
+      v.hull = r.hull;
+      v.shield = r.shield;
+      toShield += r.toShield;
+      toHull += r.toHull;
+    }
+    const dmg = Math.round(toShield + toHull);
+    if (dmg <= 0) return;
     v.lastDamagedAt = this.now;
     if (a.kind === EntKind.Player) {
       a.lastDealtAt = this.now;
@@ -598,7 +636,10 @@ export class World {
       v.recentHits.push({ from: a.kind === EntKind.Player ? a.profile.name : (a.elite ? 'Elite ' : '') + a.def.name, dmg, t: this.now });
       if (v.recentHits.length > 60) v.recentHits.shift();
     }
-    s.addFx(crit ? { k: 'hit', id: v.id, dmg, crit: 1 } : { k: 'hit', id: v.id, dmg }, v.x, v.y);
+    const fx: Fx = { k: 'hit', id: v.id, dmg, s: Math.round(toShield) };
+    if (crit) fx.crit = 1;
+    if (rocket) fx.r = 1;
+    s.addFx(fx, v.x, v.y);
     if (v.kind === EntKind.Npc) {
       if (a.kind === EntKind.Player) {
         v.damagers.set(a.id, (v.damagers.get(a.id) ?? 0) + dmg);
@@ -798,6 +839,7 @@ export class World {
     for (const e of s.ents.values()) {
       if (e.kind === EntKind.Player) this.tickPlayer(s, e);
       else if (e.kind === EntKind.Npc) this.tickNpc(s, e);
+      else if (e.kind === EntKind.Rocket) this.tickRocket(s, e);
     }
 
     this.broadcast(s);
@@ -824,6 +866,8 @@ export class World {
     }
     p.wasSafe = safe;
     this.regen(p);
+    if (p.repairUntil > now) p.hull = Math.min(p.maxHull, p.hull + p.repairPerSec * DT);
+    this.tickPlayerRockets(s, p);
 
     // bonus boxes
     for (const e of s.ents.values()) {
@@ -841,7 +885,7 @@ export class World {
       const d2 = dist2(p.x, p.y, t.x, t.y);
       if (p.attacking) {
         p.angle = Math.atan2(t.y - p.y, t.x - p.x);
-        if (d2 <= LASER_RANGE * LASER_RANGE && now - p.lastFire >= LASER_COOLDOWN_MS && p.laserDamage > 0 && this.canDamage(s, p, t)) {
+        if (d2 <= p.maxRange * p.maxRange && now - p.lastFire >= LASER_COOLDOWN_MS && p.guns.length && this.canDamage(s, p, t)) {
           let ammo = p.ammo;
           if (ammo !== 'x1') {
             if ((p.profile.ammo[ammo] ?? 0) <= 0) {
@@ -852,9 +896,19 @@ export class World {
             }
           }
           p.lastFire = now;
-          s.addFx({ k: 'laser', a: p.id, b: t.id, ammo, n: p.laserCount }, p.x, p.y);
+          const d = Math.sqrt(d2);
           const crit = Math.random() < CRIT_CHANCE;
-          this.damage(s, p, t, p.laserDamage * AMMO[ammo].mult * rand(0.85, 1.15) * (crit ? CRIT_MULT : 1), crit);
+          const k = AMMO[ammo].mult * rand(0.85, 1.15) * (crit ? CRIT_MULT : 1);
+          const parts: { dmg: number; vsShield: number; vsHull: number }[] = [];
+          const classes = new Set<string>();
+          for (const g of p.guns) {
+            const f = rangeFalloff(d, g.optimal ?? LASER_RANGE, g.range ?? LASER_RANGE);
+            if (f <= 0) continue;
+            classes.add(g.cls ?? 'pulse');
+            parts.push({ dmg: g.value * f * k, vsShield: g.vsShield ?? 1, vsHull: g.vsHull ?? 1 });
+          }
+          s.addFx({ k: 'laser', a: p.id, b: t.id, ammo, n: parts.length, w: [...classes] }, p.x, p.y);
+          this.damageParts(s, p, t, parts, crit);
         }
       }
     }
@@ -935,6 +989,10 @@ export class World {
           s.addFx({ k: 'laser', a: n.id, b: t.id, ammo: 'x1', n: def.size >= 48 ? 2 : 1 }, n.x, n.y);
           this.damage(s, n, t, def.damage * rand(0.85, 1.15));
         }
+        if (def.rocket && now >= n.nextRocketAt && d < rocketRange(ROCKETS[def.rocket]) && this.canDamage(s, n, t)) {
+          if (n.nextRocketAt) this.launchRocket(s, n, t, ROCKETS[def.rocket], n.elite ? 2 : 1);
+          n.nextRocketAt = now + (def.rocketEvery ?? 8000) * rand(0.8, 1.2);
+        }
       }
     } else {
       n.destX = n.homeX;
@@ -959,6 +1017,134 @@ export class World {
 
   // ------------------------------------------------------------------ snapshots
 
+  // ------------------------------------------------------------------ rockets & modules
+
+  private setRockets(p: Player, on: boolean) {
+    if (on && (p.profile.rockets[p.rocketType] ?? 0) <= 0) {
+      const other = ROCKET_IDS.find((r) => (p.profile.rockets[r] ?? 0) > 0);
+      if (!other) return void p.sink.send({ t: 'toast', text: 'No rockets left — buy some in the Shop', kind: 'error' });
+      p.rocketType = other;
+    }
+    p.rocketsOn = on;
+  }
+
+  /** Auto-fire rockets at the locked target while rockets are switched on. */
+  private tickPlayerRockets(s: Sector, p: Player) {
+    if (!p.rocketsOn || p.targetId === null || this.now < p.rocketReadyAt) return;
+    const t = s.ents.get(p.targetId);
+    if (!t || !isShip(t) || t.dead || !this.canDamage(s, p, t)) return;
+    const r = ROCKETS[p.rocketType];
+    if (dist2(p.x, p.y, t.x, t.y) > rocketRange(r) ** 2) return;
+    if ((p.profile.rockets[r.id] ?? 0) <= 0) {
+      const other = ROCKET_IDS.find((id) => (p.profile.rockets[id] ?? 0) > 0);
+      if (other) {
+        p.rocketType = other;
+        p.sink.send({ t: 'toast', text: `Out of ${r.name}s — switched to ${ROCKETS[other].name}s`, kind: 'error' });
+      } else {
+        p.rocketsOn = false;
+        p.sink.send({ t: 'toast', text: 'Out of rockets — buy more in the Shop', kind: 'error' });
+      }
+      p.sink.send({ t: 'pilot', pilot: p.profile });
+      return;
+    }
+    p.profile.rockets[r.id] -= 1;
+    const mods = skillMods(p.profile.skills);
+    p.rocketReadyAt = this.now + r.cooldown * mods.rocketCooldown;
+    p.lastDealtAt = this.now;
+    this.launchRocket(s, p, t, r, mods.rocketDamage);
+    p.sink.send({ t: 'pilot', pilot: p.profile });
+  }
+
+  launchRocket(s: Sector, owner: Ship, target: Ship, def: (typeof ROCKETS)[string], dmgMult = 1) {
+    const angle = Math.atan2(target.y - owner.y, target.x - owner.x);
+    const r: Rocket = {
+      kind: EntKind.Rocket,
+      id: newId(),
+      def,
+      ownerId: owner.id,
+      targetId: target.id,
+      x: owner.x + Math.cos(angle) * 30,
+      y: owner.y + Math.sin(angle) * 30,
+      angle,
+      life: def.life,
+      damage: def.damage * dmgMult,
+    };
+    s.ents.set(r.id, r);
+  }
+
+  /** Homing flight: limited turn rate and fuel, so fast ships can dodge or outrun rockets. */
+  private tickRocket(s: Sector, r: Rocket) {
+    const t = r.targetId !== null ? s.ents.get(r.targetId) : undefined;
+    const target = t && isShip(t) && !t.dead ? t : undefined;
+    if (!target) r.targetId = null;
+    if (target) {
+      const want = Math.atan2(target.y - r.y, target.x - r.x);
+      let diff = want - r.angle;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      const maxTurn = r.def.turn * DT;
+      r.angle += clamp(diff, -maxTurn, maxTurn);
+    }
+    r.x += Math.cos(r.angle) * r.def.speed * DT;
+    r.y += Math.sin(r.angle) * r.def.speed * DT;
+    r.life -= DT;
+    if (target) {
+      const size = target.kind === EntKind.Npc ? target.def.size : SHIPS[target.profile.ship]?.size ?? 34;
+      const hitR = size * 1.1 + 14;
+      if (dist2(r.x, r.y, target.x, target.y) < hitR * hitR) return this.explodeRocket(s, r, target);
+    }
+    if (r.life <= 0 || r.x < 0 || r.y < 0 || r.x > s.def.width || r.y > s.def.height) {
+      if (r.def.splash) return this.explodeRocket(s, r, undefined);
+      s.ents.delete(r.id);
+      s.addFx({ k: 'fizzle', x: Math.round(r.x), y: Math.round(r.y) }, r.x, r.y);
+    }
+  }
+
+  private explodeRocket(s: Sector, r: Rocket, direct: Ship | undefined) {
+    s.ents.delete(r.id);
+    const radius = r.def.splash || 90;
+    const blast: Fx = { k: 'blast', x: Math.round(r.x), y: Math.round(r.y), radius, color: r.def.color };
+    if (r.damage >= 3000) blast.big = 1;
+    s.addFx(blast, r.x, r.y);
+    const owner = s.ents.get(r.ownerId);
+    if (!owner || !isShip(owner)) return; // owner left the sector: the rocket still explodes, harmlessly
+    const crit = Math.random() < CRIT_CHANCE;
+    const k = rand(0.9, 1.1) * (crit ? CRIT_MULT : 1);
+    if (direct && this.canDamage(s, owner, direct)) this.damage(s, owner, direct, r.damage * k, crit, { rocket: true });
+    if (r.def.splash) {
+      for (const e of [...s.ents.values()]) {
+        if (!isShip(e) || e === direct || e.dead) continue;
+        if (dist2(e.x, e.y, r.x, r.y) > r.def.splash * r.def.splash) continue;
+        if (this.canDamage(s, owner, e)) this.damage(s, owner, e, r.damage * 0.6 * k, false, { rocket: true });
+      }
+    }
+  }
+
+  private useModule(s: Sector, p: Player, index: number) {
+    if (p.dead || p.jumpAt) return;
+    const id = p.profile.loadout.modules[index];
+    const item = id ? ITEMS[id] : undefined;
+    if (!item || item.kind !== 'module') return;
+    if (this.now < (p.moduleReadyAt[id] ?? 0)) return;
+    if (item.effect === 'shieldBoost') {
+      if (p.maxShield <= 0) return void p.sink.send({ t: 'toast', text: 'Equip a shield generator first', kind: 'error' });
+      p.shield = Math.min(p.maxShield, p.shield + p.maxShield * item.value);
+    } else if (item.effect === 'repair') {
+      p.repairUntil = this.now + REPAIR_PULSE_MS;
+      p.repairPerSec = (p.maxHull * item.value) / (REPAIR_PULSE_MS / 1000);
+    } else if (item.effect === 'flare') {
+      let n = 0;
+      for (const e of s.ents.values()) if (e.kind === EntKind.Rocket && e.targetId === p.id) {
+        e.targetId = null;
+        e.angle += (Math.random() - 0.5) * 1.6;
+        n++;
+      }
+      if (n) p.sink.send({ t: 'toast', text: `Flares! ${n} rocket${n > 1 ? 's' : ''} lost lock`, kind: 'info' });
+    }
+    p.moduleReadyAt[id] = this.now + (item.cooldown ?? 30000);
+    s.addFx({ k: 'module', id: p.id, m: item.effect ?? id }, p.x, p.y);
+  }
+
   private entDef(e: Ent): EntDef {
     const x = Math.round(e.x);
     const y = Math.round(e.y);
@@ -969,11 +1155,13 @@ export class World {
       return d;
     }
     if (e.kind === EntKind.Npc) return e.elite ? { i: e.id, k: e.kind, t: e.def.id, name: `Elite ${e.def.name}`, e: 1, x, y } : { i: e.id, k: e.kind, t: e.def.id, name: e.def.name, x, y };
+    if (e.kind === EntKind.Rocket) return { i: e.id, k: e.kind, t: e.def.id, x, y };
     return { i: e.id, k: e.kind, t: e.type, x, y };
   }
 
   private entState(s: Sector, e: Ent): EntState {
     if (e.kind === EntKind.Box) return [e.id, Math.round(e.x), Math.round(e.y), 0, 100, 0, 0];
+    if (e.kind === EntKind.Rocket) return [e.id, Math.round(e.x), Math.round(e.y), Math.round(e.angle * 100), 100, 0, 0];
     let flags = 0;
     if (e.attacking || (e.kind === EntKind.Npc && e.state === 'chase')) flags |= FLAG_ATTACKING;
     if (e.boostUntil > this.now) flags |= FLAG_BOOST;
@@ -1031,6 +1219,10 @@ export class World {
           maxSh: p.maxShield,
           ammo: p.ammo,
           rocketCd: Math.max(0, p.rocketReadyAt - this.now),
+          rocketCdMax: ROCKETS[p.rocketType].cooldown * skillMods(p.profile.skills).rocketCooldown,
+          rocketsOn: p.rocketsOn,
+          rocketType: p.rocketType,
+          modules: p.profile.loadout.modules.map((id) => ({ id, cd: Math.max(0, (p.moduleReadyAt[id] ?? 0) - this.now), max: ITEMS[id]?.cooldown ?? 1 })),
           boostCd: Math.max(0, p.boostReadyAt - this.now),
           target: p.targetId,
           attacking: p.attacking,

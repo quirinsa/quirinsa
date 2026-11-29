@@ -15,10 +15,10 @@ describe('formulas', () => {
     expect(applyDamage(1000, 10, 100)).toEqual({ hull: 910, shield: 0 });
   });
   it('validates loadouts against slots and inventory', () => {
-    expect(validateLoadout('sparrow', { lasers: ['pl1'], gens: ['sg1'] }, { pl1: 1, sg1: 1 })).toBe(true);
-    expect(validateLoadout('sparrow', { lasers: ['pl1', 'pl1'], gens: [] }, { pl1: 2 })).toBe(false);
-    expect(validateLoadout('falcon', { lasers: ['pl1', 'pl1'], gens: [] }, { pl1: 1 })).toBe(false);
-    expect(validateLoadout('falcon', { lasers: ['sg1'], gens: [] }, { sg1: 1 })).toBe(false);
+    expect(validateLoadout('sparrow', { lasers: ['pl1'], gens: ['sg1'], modules: [] }, { pl1: 1, sg1: 1 })).toBe(true);
+    expect(validateLoadout('sparrow', { lasers: ['pl1', 'pl1'], gens: [], modules: [] }, { pl1: 2 })).toBe(false);
+    expect(validateLoadout('falcon', { lasers: ['pl1', 'pl1'], gens: [], modules: [] }, { pl1: 1 })).toBe(false);
+    expect(validateLoadout('falcon', { lasers: ['sg1'], gens: [], modules: [] }, { sg1: 1 })).toBe(false);
   });
 });
 
@@ -100,7 +100,7 @@ describe('server', () => {
     await c.waitFor('snap', (m) => !!m.e.find((s) => s[0] === npc.id));
     player.profile.tutorial = 2; // 'lock' step
     c.send({ t: 'target', id: npc.id, attack: true });
-    await c.waitFor('toast', (m) => m.text.includes('Lock a target'));
+    await c.waitFor('toast', (m) => m.text.includes('Select a target'));
     expect(player.profile.tutorial).toBeGreaterThanOrEqual(3);
     const toast = await c.waitFor('toast', (m) => m.text.includes('Mite destroyed'));
     expect(toast.kind).toBe('reward');

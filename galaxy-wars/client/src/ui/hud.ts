@@ -5,7 +5,9 @@ import {
   EntKind,
   FACTIONS,
   ITEMS,
-  ROCKET_COOLDOWN_MS,
+  ROCKETS,
+  ROCKET_IDS,
+  NPCS,
   SECTORS,
   SHIPS,
   SHIP_IDS,
@@ -19,7 +21,7 @@ import {
   type ServerMsg,
 } from '@gw/shared';
 import { emit, on, state } from '../state';
-import type { Game } from '../game/game';
+import { threat, type Game } from '../game/game';
 import type { Net } from '../net';
 import { $, fmt, h } from './dom';
 import { openMenu } from './menu';
@@ -32,6 +34,9 @@ const ICON = {
   rocket: `<svg viewBox="0 0 24 24"><path d="M5 19l3-3m6-11c3 0 5 2 5 5l-7 7-5-5 7-7zM9 12l-4 1-2 3 4-1M12 15l-1 4-3 2 1-4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>`,
   boost: `<svg viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z" fill="currentColor"/></svg>`,
   jump: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/></svg>`,
+  flare: `<svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" fill="currentColor"/><path d="M5 19l2-2M19 19l-2-2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
+  shieldBoost: `<svg viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v8M8 11h8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`,
+  repair: `<svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8 6.2 21l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.6-.6-2.4z" fill="currentColor"/></svg>`,
   menu: `<svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`,
   chat: `<svg viewBox="0 0 24 24"><path d="M4 5h16v10H9l-5 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`,
   home: `<svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9h-6v-6H9v6H3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`,
@@ -86,6 +91,7 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
       <div class="target-head"><span class="target-name"></span><span class="target-dist"></span><button class="target-close" aria-label="Clear target">✕</button></div>
       <div class="bar hp"><i></i></div>
       <div class="bar sh"><i></i></div>
+      <div class="target-info"><span class="target-threat"></span><span class="target-stats"></span></div>
       <div class="oor hidden">OUT OF RANGE — fly closer</div>
     </div>
     <div class="hud-top-right">
@@ -114,11 +120,13 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
     </div>
     <div class="hud-bottom-right">
       <button class="act act-jump hidden" aria-label="Jump">${ICON.jump}<b>JUMP</b></button>
+      <div class="module-bar"></div>
       <div class="act-cluster">
+        <button class="act act-rtype" aria-label="Rocket type"><b class="rtype-name">DART</b><small class="rtype-count">0</small></button>
         <button class="act act-ammo" aria-label="Ammo"><b class="ammo-name">x1</b><small class="ammo-count">∞</small></button>
         <button class="act act-boost" aria-label="Boost">${ICON.boost}<div class="cd"></div></button>
         <button class="act act-target" aria-label="Auto target">${ICON.target}</button>
-        <button class="act act-rocket" aria-label="Rocket">${ICON.rocket}<div class="cd"></div></button>
+        <button class="act act-rocket" aria-label="Rockets on/off">${ICON.rocket}<small class="rocket-state">OFF</small><div class="cd"></div></button>
         <button class="act act-attack" aria-label="Attack">${ICON.attack}</button>
       </div>
     </div>
@@ -144,8 +152,8 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
   // ---- buttons
   q('.act-attack').addEventListener('click', () => {
     if (state.me?.target == null) {
-      if (!game.autoTarget()) toast('No enemies nearby', 'info');
-      if (!settings.tapAttack) setTimeout(() => net.send({ t: 'attack', on: true }), 80);
+      if (!game.autoTarget()) return void toast('No enemies nearby', 'info');
+      setTimeout(() => net.send({ t: 'attack', on: true }), 80);
       return;
     }
     net.send({ t: 'attack', on: !state.me.attacking });
@@ -153,7 +161,51 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
   q('.act-target').addEventListener('click', () => {
     if (!game.autoTarget()) toast('No enemies nearby', 'info');
   });
-  q('.act-rocket').addEventListener('click', () => net.send({ t: 'ability', a: 'rocket' }));
+  const toggleRockets = () => {
+    const on = !state.me?.rocketsOn;
+    sfx(on ? 'toggleOn' : 'toggleOff');
+    net.send({ t: 'rockets', on });
+    if (on && state.me?.target == null) toast('Rockets armed — lock a target and they fire automatically', 'info');
+  };
+  const cycleRocket = () => {
+    const owned = ROCKET_IDS.filter((r) => (state.pilot?.rockets[r] ?? 0) > 0);
+    if (!owned.length) return toast('No rockets — buy some in the Shop', 'error');
+    const i = owned.indexOf(state.me?.rocketType ?? '');
+    net.send({ t: 'rocketType', id: owned[(i + 1) % owned.length] });
+  };
+  q('.act-rocket').addEventListener('click', toggleRockets);
+  q('.act-rtype').addEventListener('click', cycleRocket);
+  window.addEventListener('keydown', (e) => {
+    if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+    if (e.key === 'r') toggleRockets();
+    if (e.key === 'q') cycleRocket();
+    const mi = ['3', '4', '5'].indexOf(e.key);
+    if (mi >= 0) net.send({ t: 'module', index: mi });
+  });
+  const moduleBar = q('.module-bar');
+  let moduleKey = '';
+  const renderModules = (mods: { id: string; cd: number; max: number }[]) => {
+    const key = mods.map((m) => m.id).join(',');
+    if (key !== moduleKey) {
+      moduleKey = key;
+      moduleBar.replaceChildren(
+        ...mods.map((m, i) => {
+          const it = ITEMS[m.id];
+          const b = h('button', { class: `act mod mod-${it?.effect ?? 'x'}`, 'aria-label': it?.name ?? m.id, title: `${it?.name ?? m.id}: ${it?.desc ?? ''}` });
+          b.innerHTML = `${ICON[(it?.effect ?? 'flare') as keyof typeof ICON] ?? ''}<div class="cd"></div>`;
+          b.addEventListener('pointerdown', (e) => e.stopPropagation());
+          b.addEventListener('click', () => net.send({ t: 'module', index: i }));
+          return b;
+        }),
+      );
+    }
+    mods.forEach((m, i) => {
+      const b = moduleBar.children[i] as HTMLElement | undefined;
+      if (!b) return;
+      (b.querySelector('.cd') as HTMLElement).style.setProperty('--p', String(m.cd / m.max));
+      b.classList.toggle('ready', m.cd <= 0);
+    });
+  };
   q('.act-boost').addEventListener('click', () => {
     if ((state.me?.boostCd ?? 0) <= 0) sfx('boost');
     net.send({ t: 'ability', a: 'boost' });
@@ -380,7 +432,17 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
     q('.act-attack').classList.toggle('armed', me.target !== null);
     q('.act-jump').classList.toggle('hidden', !me.nearPortal);
     q('.safe-badge').classList.toggle('hidden', !me.safe);
-    (q('.act-rocket .cd') as HTMLElement).style.setProperty('--p', String(me.rocketCd / ROCKET_COOLDOWN_MS));
+    (q('.act-rocket .cd') as HTMLElement).style.setProperty('--p', String(me.rocketCdMax ? me.rocketCd / me.rocketCdMax : 0));
+    const rk = ROCKETS[me.rocketType];
+    const rocketBtn = q('.act-rocket') as HTMLElement;
+    rocketBtn.classList.toggle('on', me.rocketsOn);
+    rocketBtn.style.setProperty('--rc', '#' + (rk?.color ?? 0xffb04a).toString(16).padStart(6, '0'));
+    q('.rocket-state').textContent = me.rocketsOn ? 'AUTO' : 'OFF';
+    const rt = q('.act-rtype') as HTMLElement;
+    rt.style.setProperty('--rc', '#' + (rk?.color ?? 0xffb04a).toString(16).padStart(6, '0'));
+    q('.rtype-name').textContent = (rk?.name ?? '').split(' ')[0].toUpperCase();
+    q('.rtype-count').textContent = fmt(state.pilot?.rockets[me.rocketType] ?? 0);
+    renderModules(me.modules ?? []);
     (q('.act-boost .cd') as HTMLElement).style.setProperty('--p', String(me.boostCd / BOOST_COOLDOWN_MS));
     const key = me.ammo + (state.pilot?.ammo[me.ammo] ?? 0);
     if (key !== lastAmmo) {
@@ -450,6 +512,20 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
       setBar('.target .hp', info.hp);
       setBar('.target .sh', info.sh);
       q('.oor').classList.toggle('hidden', info.inRange || !state.me?.attacking);
+      const tEl = q('.target-threat');
+      if (d.k === EntKind.Npc) {
+        const th = threat(d.t, !!d.e);
+        const label = th.skull ? 'Deadly' : th.color === '#ff7a5a' ? 'Dangerous' : th.color === '#ffd36a' ? 'Even fight' : 'Easy';
+        tEl.textContent = label;
+        tEl.style.color = th.color;
+        const nd = NPCS[d.t];
+        const k = d.e ? 2 : 1;
+        q('.target-stats').textContent = nd ? `${fmt(nd.hull * k)} hull · ${fmt(nd.shield * k)} shield · ${nd.aggressive ? 'aggressive' : 'passive'}${nd.rocket ? ' · rockets' : ''}` : '';
+      } else {
+        tEl.textContent = d.f === state.pilot?.faction ? 'Ally' : 'Enemy pilot';
+        tEl.style.color = d.f === state.pilot?.faction ? '#7dff9b' : '#ff6a6a';
+        q('.target-stats').textContent = `${SHIPS[d.t]?.name ?? d.t} · level ${d.lvl}`;
+      }
     }
     if (!eliteTipped && game.minimapDots().length) {
       for (const v of game.ents.values())

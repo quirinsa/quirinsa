@@ -5,7 +5,8 @@ import { on } from './state';
 type Sfx =
   | 'laser1' | 'laser2' | 'laser3' | 'npcLaser' | 'hit' | 'shieldHit' | 'crit' | 'hurt'
   | 'rocket' | 'boom' | 'bigBoom' | 'pickup' | 'coin' | 'tap' | 'levelUp' | 'streak'
-  | 'error' | 'boost' | 'jump' | 'lock' | 'mission';
+  | 'error' | 'boost' | 'jump' | 'lock' | 'mission'
+  | 'gatling' | 'rail' | 'beam' | 'launch' | 'flare' | 'shieldUp' | 'repair' | 'toggleOn' | 'toggleOff';
 
 let ctx: AudioContext | null = null;
 let master: GainNode, sfxBus: GainNode, musicBus: GainNode, comp: DynamicsCompressorNode;
@@ -91,7 +92,7 @@ function noiseBurst(dur: number, vol: number, filter: BiquadFilterType, f0: numb
   src.stop(t + dur + 0.05);
 }
 
-const THROTTLE: Partial<Record<Sfx, number>> = { hit: 40, shieldHit: 60, npcLaser: 50, laser1: 30, laser2: 30, laser3: 30, coin: 40, pickup: 80, tap: 30 };
+const THROTTLE: Partial<Record<Sfx, number>> = { gatling: 40, rail: 60, beam: 80, launch: 60,  hit: 40, shieldHit: 60, npcLaser: 50, laser1: 30, laser2: 30, laser3: 30, coin: 40, pickup: 80, tap: 30 };
 
 export function sfx(name: Sfx, vol = 1) {
   if (!ctx || ctx.state !== 'running' || settings.sfx <= 0) return;
@@ -167,6 +168,37 @@ export function sfx(name: Sfx, vol = 1) {
       break;
     case 'mission':
       [784, 988, 1175, 1568].forEach((f, i) => tone('triangle', f, f, 0.2, 0.08 * v, i * 0.07));
+      break;
+    case 'gatling':
+      for (let i = 0; i < 5; i++) noiseBurst(0.035, 0.09 * v, 'bandpass', 1800, 900, i * 0.045, 3);
+      break;
+    case 'rail':
+      tone('sawtooth', 2400, 200, 0.22, 0.08 * v);
+      noiseBurst(0.18, 0.1 * v, 'highpass', 5000, 2000);
+      break;
+    case 'beam':
+      tone('sine', 520, 480, 0.5, 0.05 * v);
+      tone('sawtooth', 1040, 960, 0.5, 0.02 * v);
+      break;
+    case 'launch':
+      noiseBurst(0.35, 0.14 * v, 'bandpass', 700, 2600, 0, 1.5);
+      tone('square', 180, 420, 0.25, 0.04 * v);
+      break;
+    case 'flare':
+      for (let i = 0; i < 4; i++) noiseBurst(0.12, 0.08 * v, 'highpass', 3500, 6000, i * 0.06);
+      break;
+    case 'shieldUp':
+      tone('sine', 400, 1400, 0.4, 0.09 * v);
+      tone('triangle', 800, 2000, 0.35, 0.05 * v, 0.05);
+      break;
+    case 'repair':
+      [523, 659, 784].forEach((f, i) => tone('sine', f, f * 1.02, 0.3, 0.06 * v, i * 0.08));
+      break;
+    case 'toggleOn':
+      tone('square', 660, 990, 0.08, 0.05 * v);
+      break;
+    case 'toggleOff':
+      tone('square', 880, 440, 0.08, 0.04 * v);
       break;
     case 'error':
       tone('square', 160, 120, 0.15, 0.06 * v);

@@ -13,16 +13,20 @@ export interface Settings {
   quality: 'auto' | 'high' | 'medium' | 'low';
   /** cap at 30 fps */
   batterySaver: boolean;
+  v?: number;
 }
 
 const KEY = 'gw.settings';
-const defaults: Settings = { sfx: 0.8, music: 0.45, haptics: true, tapAttack: true, joystick: false, leftHanded: false, uiScale: 1, quality: 'auto', batterySaver: false };
+const defaults: Settings = { sfx: 0.8, music: 0.45, haptics: true, tapAttack: false, joystick: false, leftHanded: false, uiScale: 1, quality: 'auto', batterySaver: false };
 
 function load(): Settings {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     // migrate old haptics flag
     if (localStorage.getItem('gw.haptics') === '0') raw.haptics ??= false;
+    // v2: tapping an enemy only selects it by default (playtest feedback)
+    if ((raw.v ?? 1) < 2) raw.tapAttack = false;
+    raw.v = 2;
     return { ...defaults, ...raw };
   } catch {
     return { ...defaults };
