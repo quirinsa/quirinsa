@@ -12,6 +12,8 @@ export const state = {
   recap: null as DeathRecap | null,
   ping: 0,
   connected: false,
+  /** server runs in test mode (GW_DEV_TOOLS=1) */
+  devTools: false,
 };
 
 const listeners = new Map<string, Set<Listener>>();

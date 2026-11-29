@@ -63,6 +63,32 @@ export function authScreen(root: HTMLElement): Promise<void> {
             )
           : null;
 
+      // test mode only: one tap creates a throwaway pilot with extra credits and the tutorial skipped
+      const testBtn = h('button', { type: 'button', class: 'btn test-pilot hidden' }, '⚡ Create test pilot');
+      api
+        .config()
+        .then((c) => c.devTools && testBtn.classList.remove('hidden'))
+        .catch(() => {});
+      testBtn.addEventListener('click', async () => {
+        testBtn.setAttribute('disabled', '');
+        testBtn.textContent = 'Creating…';
+        setServerUrl(server.value);
+        try {
+          const res = await api.testAccount(mode === 'register' ? faction : undefined);
+          token.set(res.token);
+          try {
+            localStorage.setItem('gw.lastName', res.pilot.name);
+            localStorage.setItem('gw.testLogin', `${res.pilot.name} / ${res.password}`);
+          } catch {
+            /* ignore */
+          }
+          el.remove();
+          done();
+        } catch (err) {
+          render((err as Error).message);
+        }
+      });
+
       const form = h(
         'form',
         {
@@ -101,6 +127,7 @@ export function authScreen(root: HTMLElement): Promise<void> {
         error ? h('div', { class: 'error' }, error) : null,
         submit,
         h('details', { class: 'adv' }, h('summary', {}, 'Server'), server),
+        testBtn,
       );
 
       el.replaceChildren(
