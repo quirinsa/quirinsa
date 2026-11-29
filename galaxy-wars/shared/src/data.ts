@@ -326,6 +326,36 @@ export const SHIELD_REGEN_PCT = 0.05;
 export const HULL_REPAIR_DELAY_MS = 10000;
 export const HULL_REPAIR_PCT = 0.02;
 export const SAFE_ZONE_RADIUS = 700;
+
+// ---- Fleet prototype: mining + escorts (branch claude/fleet-prototype) -------------------
+export const ORE = { id: 'iridite', name: 'Iridite', color: 0x5ff2d0 };
+/** cargo hold capacity (ore units) per ship; ships not listed use DEFAULT_CARGO */
+export const CARGO: Record<string, number> = { sparrow: 120, wasp: 100, falcon: 200, bastion: 320, phantom: 220, raptor: 160, spectre: 200, warden: 400 };
+export const DEFAULT_CARGO = 150;
+export const MINING = { range: 420, perSecond: 18 };
+export const ASTEROIDS_PER_SECTOR = 20;
+
+export interface EscortDef {
+  id: string;
+  name: string;
+  hull: number;
+  shield: number;
+  /** damage per second against the flagship's target */
+  damage: number;
+  range: number;
+  size: number;
+  /** ore cost, built instantly at your base */
+  cost: number;
+}
+export const ESCORTS: Record<string, EscortDef> = {
+  lancer: { id: 'lancer', name: 'Lancer Escort', hull: 3000, shield: 1500, damage: 55, range: 600, size: 22, cost: 100 },
+};
+export const FLEET = {
+  maxEscorts: 2,
+  /** share of damage aimed at the flagship that escorts absorb while alive and close */
+  screenShare: 0.8,
+  screenRange: 450,
+};
 /** how far past the sector edge pilots can fly (the radiation zone) */
 export const BORDER_ZONE = 800;
 /** radiation damage per second as a fraction of max hull (same time-to-death for every ship); ignores shields */

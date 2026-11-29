@@ -83,6 +83,7 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
           </div>
         </div>
         <div class="currency"><span class="cr"></span><span class="ae"></span></div>
+        <div class="cargo-row" title="Cargo hold — unloads automatically at your station"><span class="cargo-label">◇ Cargo</span><div class="bar cargo"><i></i></div><span class="cargo-val">0</span></div>
       </div>
       <div class="tip panel hidden"><p></p><button class="btn">Got it</button></div>
       <div class="tutorial panel hidden">
@@ -448,6 +449,9 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
     q('.act-attack').classList.toggle('armed', me.target !== null);
     q('.act-jump').classList.toggle('hidden', !me.nearPortal);
     q('.safe-badge').classList.toggle('hidden', !me.safe);
+    setBar('.cargo-row .cargo', me.cargoMax ? (me.cargo / me.cargoMax) * 100 : 0);
+    q('.cargo-val').textContent = `${fmt(me.cargo)}/${fmt(me.cargoMax)}`;
+    q('.cargo-row').classList.toggle('full', me.cargo >= me.cargoMax && me.cargoMax > 0);
     const rw = q('.rad-warning');
     rw.classList.toggle('hidden', !me.rad);
     if (me.rad) {
@@ -533,16 +537,28 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
     tf.classList.toggle('hidden', !info);
     if (info) {
       const d = info.def;
-      const name = d.k === EntKind.Player ? `[${d.lvl}] ${d.name}` : d.name ?? '';
+      const name = d.k === EntKind.Player ? `[${d.lvl}] ${d.name}` : d.k === EntKind.Asteroid ? 'Asteroid' : d.k === EntKind.Escort ? `${d.name} escort` : d.name ?? '';
       const nameEl = q('.target-name');
       nameEl.textContent = name;
-      nameEl.style.color = d.k === EntKind.Npc ? (d.e ? '#ffd34a' : '#ff8a8a') : d.f === state.pilot?.faction ? '#7dff9b' : FACTIONS[d.f!].css;
+      nameEl.style.color =
+        d.k === EntKind.Asteroid ? '#5ff2d0' : d.k === EntKind.Npc ? (d.e ? '#ffd34a' : '#ff8a8a') : !d.f ? '#ffffff' : d.f === state.pilot?.faction ? '#7dff9b' : FACTIONS[d.f].css;
       q('.target-dist').textContent = `${Math.round(info.dist)}m`;
       setBar('.target .hp', info.hp);
       setBar('.target .sh', info.sh);
+      q('.oor').textContent = 'OUT OF RANGE — fly closer';
       q('.oor').classList.toggle('hidden', info.inRange || !state.me?.attacking);
       const tEl = q('.target-threat');
-      if (d.k === EntKind.Npc) {
+      if (d.k === EntKind.Asteroid) {
+        tEl.textContent = 'Iridite';
+        tEl.style.color = '#5ff2d0';
+        q('.target-stats').textContent = `${info.hp}% ore left · press Attack to mine`;
+        q('.oor').textContent = 'TOO FAR — move closer to mine';
+        q('.oor').classList.toggle('hidden', info.dist <= 420 || !state.me?.attacking);
+      } else if (d.k === EntKind.Escort) {
+        tEl.textContent = d.f === state.pilot?.faction ? 'Allied escort' : 'Enemy escort';
+        tEl.style.color = d.f === state.pilot?.faction ? '#7dff9b' : '#ff6a6a';
+        q('.target-stats').textContent = 'Screens its flagship — destroy it first';
+      } else if (d.k === EntKind.Npc) {
         const th = threat(d.t, !!d.e);
         const label = th.skull ? 'Deadly' : th.color === '#ff7a5a' ? 'Dangerous' : th.color === '#ffd36a' ? 'Even fight' : 'Easy';
         tEl.textContent = label;

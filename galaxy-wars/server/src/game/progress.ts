@@ -41,6 +41,9 @@ export function normalizeProfile(p: PilotProfile, userId: number) {
   p.skills ??= {};
   p.rockets ??= { dart: 30 };
   p.loadout.modules ??= [];
+  p.ore ??= 0;
+  p.cargo ??= 0;
+  p.escorts ??= 0;
   p.streak ??= { day: '', count: 0 };
   // existing pilots past level 1 skip the tutorial
   p.tutorial ??= p.level > 1 || p.kills > 0 ? -1 : 0;

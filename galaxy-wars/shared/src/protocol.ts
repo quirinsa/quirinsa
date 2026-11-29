@@ -25,6 +25,10 @@ export interface PilotProfile {
   ammo: Record<AmmoId, number>;
   /** rocket type id -> count */
   rockets: Record<string, number>;
+  /** fleet prototype: ore stored at the base, ore in the cargo hold, escorts built */
+  ore?: number;
+  cargo?: number;
+  escorts?: number;
   /** epoch ms until the radiation shield buff runs out */
   radShieldUntil?: number;
   stats: PilotStats;
@@ -54,6 +58,8 @@ export enum EntKind {
   Npc = 1,
   Box = 2,
   Rocket = 3,
+  Escort = 4,
+  Asteroid = 5,
 }
 
 /** Sent once when an entity enters a client's view. */
@@ -69,6 +75,8 @@ export interface EntDef {
   title?: string;
   /** elite NPC */
   e?: 1;
+  /** owner entity id (escorts) */
+  o?: number;
   x: number;
   y: number;
 }
@@ -90,6 +98,8 @@ export type Fx =
   | { k: 'blast'; x: number; y: number; radius: number; big?: 1; color?: number }
   | { k: 'fizzle'; x: number; y: number }
   | { k: 'module'; id: number; m: string }
+  /** mining beam from ship a to asteroid b */
+  | { k: 'mine'; a: number; b: number }
   /** point defense shot down a rocket at x,y */
   | { k: 'intercept'; a: number; x: number; y: number }
   | { k: 'boom'; id: number; x: number; y: number; big?: boolean }
@@ -106,6 +116,13 @@ export interface SelfState {
   rocketCdMax: number;
   rocketsOn: boolean;
   rocketType: string;
+  /** fleet prototype */
+  cargo: number;
+  cargoMax: number;
+  escortsAlive: number;
+  mining: boolean;
+  /** at your own base (shipyard available) */
+  atBase: boolean;
   /** inside the radiation zone past the sector edge */
   rad: boolean;
   /** ms of radiation shield buff left */
@@ -147,6 +164,7 @@ export type ClientMsg =
   | { t: 'title'; id: string | null }
   | { t: 'tutorial'; skip: true }
   | { t: 'report'; name: string; reason: string }
+  | { t: 'build'; id: string }
   | { t: 'skill'; id: string }
   | { t: 'respec' };
 

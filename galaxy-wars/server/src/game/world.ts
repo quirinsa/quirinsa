@@ -14,6 +14,13 @@ import {
   ELITE_REWARD_MULT,
   NEWBIE_PVP_LEVEL,
   BORDER_ZONE,
+  ASTEROIDS_PER_SECTOR,
+  CARGO,
+  DEFAULT_CARGO,
+  ESCORTS,
+  FLEET,
+  MINING,
+  ORE,
   RADIATION_PCT,
   RAD_SHIELD,
   STREAK_WINDOW_MS,
@@ -72,7 +79,7 @@ import {
 import type { Db } from '../db';
 import { cleanChat } from '../moderation';
 import { checkAchievements, claimMission, normalizeProfile, onJoin, reroll, track, type ProgressCtx, type ProgressEvent } from './progress';
-import { isShip, newId, type Box, type BoxType, type Ent, type Npc, type Player, type Rocket, type Ship, type Sink } from './entities';
+import { isShip, newId, type Asteroid, type Box, type BoxType, type Ent, type Escort, type Npc, type Player, type Rocket, type Ship, type Sink } from './entities';
 
 const DT = 1 / TICK_RATE;
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
@@ -93,6 +100,7 @@ export class Sector {
     this.richness = def.owner ? 1 : 2;
     for (const { type, count } of def.npcs) for (let i = 0; i < count; i++) this.spawnNpc(type);
     for (let i = 0; i < def.bonusBoxes; i++) this.spawnBox();
+    for (let i = 0; i < ASTEROIDS_PER_SECTOR; i++) this.spawnAsteroid();
   }
 
   get now() {
@@ -156,6 +164,13 @@ export class Sector {
       nextRocketAt: 0,
     };
     this.ents.set(npc.id, npc);
+  }
+
+  spawnAsteroid() {
+    const p = this.randomOpenPoint(300);
+    const ore = Math.round(rand(120, 260) * this.richness);
+    const a: Asteroid = { kind: EntKind.Asteroid, id: newId(), x: p.x, y: p.y, angle: rand(0, 6.28), ore, maxOre: ore, variant: Math.floor(rand(0, 3)) };
+    this.ents.set(a.id, a);
   }
 
   spawnBox() {
@@ -300,6 +315,7 @@ export class World {
     if (s) {
       s.ents.delete(p.id);
       s.players.delete(p);
+      this.removeEscorts(s, p);
     }
     if (this.online.get(p.userId) === p) this.online.delete(p.userId);
   }
@@ -332,6 +348,7 @@ export class World {
     if (old) {
       old.ents.delete(p.id);
       old.players.delete(p);
+      this.removeEscorts(old, p);
     }
     s.ents.set(p.id, p);
     s.players.add(p);
@@ -341,6 +358,7 @@ export class World {
     p.targetId = null;
     p.attacking = false;
     p.known.clear();
+    this.spawnEscorts(s, p);
   }
 
   // ------------------------------------------------------------------ input
@@ -364,11 +382,15 @@ export class World {
           return;
         }
         const t = s.ents.get(msg.id);
-        if (!t || !isShip(t) || t === p || dist2(p.x, p.y, t.x, t.y) > VIEW_RADIUS ** 2) return;
+        if (!t || !(isShip(t) || t.kind === EntKind.Asteroid) || t === p || dist2(p.x, p.y, t.x, t.y) > VIEW_RADIUS ** 2) return;
         if (p.targetId !== t.id) p.attacking = !!msg.attack;
         else if (msg.attack) p.attacking = true;
         p.targetId = t.id;
         if (t.kind === EntKind.Npc) this.track(p, { k: 'lock' });
+        if (t.kind === EntKind.Escort && t.ownerId === p.id) {
+          p.targetId = null;
+          p.attacking = false;
+        }
         break;
       }
       case 'attack': {
@@ -510,6 +532,9 @@ export class World {
         p.sink.send({ t: 'pilot', pilot: pr });
         break;
       }
+      case 'build':
+        this.buildEscort(s, p, String(msg.id));
+        break;
       case 'tutorial':
         if (p.profile.tutorial >= 0) {
           p.profile.tutorial = -1;
@@ -611,16 +636,46 @@ export class World {
 
   // ------------------------------------------------------------------ combat
 
+  /** Player-side ships (pilots and their escorts) have a faction; aliens don't. */
+  private factionOf(e: Ship) {
+    return e.kind === EntKind.Npc ? null : e.faction;
+  }
+
+  /** The pilot behind a ship: itself, or an escort's flagship. */
+  private pilotOf(s: Sector, e: Ship): Player | undefined {
+    if (e.kind === EntKind.Player) return e;
+    if (e.kind === EntKind.Escort) {
+      const o = s.ents.get(e.ownerId);
+      return o && o.kind === EntKind.Player ? o : undefined;
+    }
+    return undefined;
+  }
+
+  shipName(e: Ship) {
+    if (e.kind === EntKind.Player) return e.profile.name;
+    if (e.kind === EntKind.Npc) return (e.elite ? 'Elite ' : '') + e.def.name;
+    return e.def.name;
+  }
+
   canDamage(s: Sector, a: Ship, v: Ship): boolean {
     if (a === v || v.dead || a.dead) return false;
-    if (a.kind === EntKind.Npc && v.kind === EntKind.Npc) return false;
+    const fa = this.factionOf(a);
+    const fv = this.factionOf(v);
+    if (fa === null && fv === null) return false; // aliens don't fight each other
     if (v.kind === EntKind.Player && v.jumpAt) return false;
-    if (a.kind === EntKind.Player && v.kind === EntKind.Player) {
-      if (a.faction === v.faction || !s.def.pvp) return false;
-      if (s.def.owner && (a.profile.level <= NEWBIE_PVP_LEVEL || v.profile.level <= NEWBIE_PVP_LEVEL)) return false;
+    if (fa !== null && fv !== null) {
+      // pilot (or escort) vs pilot (or escort)
+      if (fa === fv || !s.def.pvp) return false;
+      const pa = this.pilotOf(s, a);
+      const pv = this.pilotOf(s, v);
+      if (s.def.owner && ((pa?.profile.level ?? 99) <= NEWBIE_PVP_LEVEL || (pv?.profile.level ?? 99) <= NEWBIE_PVP_LEVEL)) return false;
       if (s.inSafeZone(a.x, a.y) || s.inSafeZone(v.x, v.y)) return false;
     }
-    if (a.kind === EntKind.Npc && v.kind === EntKind.Player && (s.inSafeZone(v.x, v.y) || this.cloaked(v))) return false;
+    if (fa === null && fv !== null) {
+      if (s.inSafeZone(v.x, v.y)) return false;
+      const pv = this.pilotOf(s, v);
+      if (pv && this.cloaked(pv)) return false;
+    }
     return true;
   }
 
@@ -631,6 +686,19 @@ export class World {
   /** Apply several damage components (e.g. one per gun) as one hit with one damage number. */
   damageParts(s: Sector, a: Ship, v: Ship, parts: { dmg: number; vsShield: number; vsHull: number }[], crit = false, rocket = false) {
     if (v.dead) return;
+    if (v.kind === EntKind.Player) {
+      // escorts screen their flagship: they absorb most of the damage while alive and close
+      const screens = [...s.ents.values()].filter(
+        (e): e is Escort => e.kind === EntKind.Escort && e.ownerId === v.id && !e.dead && dist2(e.x, e.y, v.x, v.y) < FLEET.screenRange * FLEET.screenRange,
+      );
+      if (screens.length) {
+        const esc = screens[Math.floor(Math.random() * screens.length)];
+        this.damageParts(s, a, esc, parts.map((pt) => ({ ...pt, dmg: pt.dmg * FLEET.screenShare })), crit, rocket);
+        parts = parts.map((pt) => ({ ...pt, dmg: pt.dmg * (1 - FLEET.screenShare) }));
+      }
+    }
+    // escort damage counts for its pilot (rewards, aggro, stats)
+    const credit: Ship = a.kind === EntKind.Escort ? (this.pilotOf(s, a) ?? a) : a;
     let toShield = 0;
     let toHull = 0;
     for (const part of parts) {
@@ -643,13 +711,13 @@ export class World {
     const dmg = Math.round(toShield + toHull);
     if (dmg <= 0) return;
     v.lastDamagedAt = this.now;
-    if (a.kind === EntKind.Player) {
-      a.lastDealtAt = this.now;
-      a.dealtLife += dmg;
-      if (!s.def.owner) this.track(a, { k: 'riftDamage', n: dmg });
+    if (credit.kind === EntKind.Player) {
+      credit.lastDealtAt = this.now;
+      credit.dealtLife += dmg;
+      if (!s.def.owner) this.track(credit, { k: 'riftDamage', n: dmg });
     }
     if (v.kind === EntKind.Player) {
-      v.recentHits.push({ from: a.kind === EntKind.Player ? a.profile.name : (a.elite ? 'Elite ' : '') + a.def.name, dmg, t: this.now });
+      v.recentHits.push({ from: this.shipName(a), dmg, t: this.now });
       if (v.recentHits.length > 60) v.recentHits.shift();
     }
     const fx: Fx = { k: 'hit', id: v.id, dmg, s: Math.round(toShield) };
@@ -657,18 +725,19 @@ export class World {
     if (rocket) fx.r = 1;
     s.addFx(fx, v.x, v.y);
     if (v.kind === EntKind.Npc) {
-      if (a.kind === EntKind.Player) {
-        v.damagers.set(a.id, (v.damagers.get(a.id) ?? 0) + dmg);
+      if (credit.kind === EntKind.Player) {
+        v.damagers.set(credit.id, (v.damagers.get(credit.id) ?? 0) + dmg);
         if (v.state !== 'chase' || v.chaseId === null) {
           v.state = 'chase';
-          v.chaseId = a.id;
+          v.chaseId = credit.id;
         }
       }
     }
-    if (v.hull <= 0) this.kill(s, v, a);
+    if (v.hull <= 0) this.kill(s, v, credit);
   }
 
   private kill(s: Sector, v: Ship, killer: Ship | null) {
+    if (v.kind === EntKind.Escort) return this.killEscort(s, v, killer);
     v.dead = true;
     const big = v.kind === EntKind.Player || (v.kind === EntKind.Npc && v.def.size >= 48);
     s.addFx({ k: 'boom', id: v.id, x: v.x, y: v.y, big }, v.x, v.y);
@@ -705,6 +774,18 @@ export class World {
       v.attacking = false;
       v.targetId = null;
       v.jumpAt = 0;
+      // fleet prototype: cargo drops as loot, the fleet is lost with its flagship
+      const cargo = v.profile.cargo ?? 0;
+      if (cargo > 0) {
+        const box: Box = { kind: EntKind.Box, id: newId(), x: v.x, y: v.y, angle: 0, type: 'ore', amount: cargo };
+        s.ents.set(box.id, box);
+        v.profile.cargo = 0;
+      }
+      for (const e of [...s.ents.values()]) if (e.kind === EntKind.Escort && e.ownerId === v.id) {
+        s.addFx({ k: 'boom', id: e.id, x: e.x, y: e.y }, e.x, e.y);
+        s.ents.delete(e.id);
+      }
+      v.profile.escorts = 0;
       const by = !killer ? 'Radiation' : killer.kind === EntKind.Player ? killer.profile.name : killer.def.name;
       v.sink.send({ t: 'dead', by, recap: this.recap(v, killer) });
       if (killer?.kind === EntKind.Player) {
@@ -858,6 +939,7 @@ export class World {
       if (e.kind === EntKind.Player) this.tickPlayer(s, e);
       else if (e.kind === EntKind.Npc) this.tickNpc(s, e);
       else if (e.kind === EntKind.Rocket) this.tickRocket(s, e);
+      else if (e.kind === EntKind.Escort) this.tickEscort(s, e);
     }
 
     this.broadcast(s);
@@ -902,19 +984,31 @@ export class World {
     }
     this.tickPlayerRockets(s, p);
     this.tickPointDefense(s, p);
+    // unload cargo at your own station
+    if ((p.profile.cargo ?? 0) > 0 && s.def.owner === p.faction && s.inSafeZone(p.x, p.y)) {
+      const n = p.profile.cargo!;
+      p.profile.ore = (p.profile.ore ?? 0) + n;
+      p.profile.cargo = 0;
+      p.sink.send({ t: 'toast', text: `Unloaded ${formatNum(n)} ${ORE.name} at the station`, kind: 'reward' });
+      p.sink.send({ t: 'pilot', pilot: p.profile });
+    }
 
     // bonus boxes
     for (const e of s.ents.values()) {
       if (e.kind !== EntKind.Box) continue;
-      if (dist2(p.x, p.y, e.x, e.y) < BOX_PICKUP_RADIUS * BOX_PICKUP_RADIUS) this.pickup(s, p, e);
+      if (dist2(p.x, p.y, e.x, e.y) < BOX_PICKUP_RADIUS * BOX_PICKUP_RADIUS) {
+        if (e.type === 'ore') this.pickupOre(s, p, e);
+        else this.pickup(s, p, e);
+      }
     }
 
     const t = p.targetId !== null ? s.ents.get(p.targetId) : undefined;
-    if (p.targetId !== null && (!t || !isShip(t) || t.dead)) {
+    if (p.targetId !== null && (!t || !(isShip(t) || t.kind === EntKind.Asteroid) || (isShip(t) && t.dead))) {
       p.targetId = null;
       p.attacking = false;
       return;
     }
+    if (t && t.kind === EntKind.Asteroid) return this.tickMining(s, p, t);
     if (t && isShip(t)) {
       const d2 = dist2(p.x, p.y, t.x, t.y);
       if (p.attacking) {
@@ -1054,6 +1148,147 @@ export class World {
 
   // ------------------------------------------------------------------ rockets & modules
 
+  // ------------------------------------------------------------------ fleet prototype
+
+  private removeEscorts(s: Sector, p: Player) {
+    for (const e of [...s.ents.values()]) if (e.kind === EntKind.Escort && e.ownerId === p.id) s.ents.delete(e.id);
+  }
+
+  /** Spawn the pilot's built escorts around them (on join, sector change). */
+  private spawnEscorts(s: Sector, p: Player) {
+    this.removeEscorts(s, p);
+    const n = Math.min(FLEET.maxEscorts, p.profile.escorts ?? 0);
+    for (let i = 0; i < n; i++) this.addEscort(s, p, i);
+  }
+
+  private addEscort(s: Sector, p: Player, slot: number) {
+    const def = ESCORTS.lancer;
+    const e: Escort = {
+      kind: EntKind.Escort,
+      id: newId(),
+      def,
+      ownerId: p.id,
+      faction: p.faction,
+      slot,
+      x: p.x - 80,
+      y: p.y + (slot ? 60 : -60),
+      angle: p.angle,
+      hull: def.hull,
+      maxHull: def.hull,
+      shield: def.shield,
+      maxShield: def.shield,
+      speed: 300,
+      destX: p.x,
+      destY: p.y,
+      targetId: null,
+      attacking: false,
+      lastFire: 0,
+      lastDamagedAt: 0,
+      boostUntil: 0,
+      dead: false,
+    };
+    s.ents.set(e.id, e);
+    return e;
+  }
+
+  private buildEscort(s: Sector, p: Player, id: string) {
+    const def = ESCORTS[id];
+    if (!def) return;
+    const pr = p.profile;
+    if (!(s.def.owner === p.faction && s.inSafeZone(p.x, p.y))) return void p.sink.send({ t: 'toast', text: 'The shipyard is only available at your home station', kind: 'error' });
+    if ((pr.escorts ?? 0) >= FLEET.maxEscorts) return void p.sink.send({ t: 'toast', text: `Fleet is full (${FLEET.maxEscorts} escorts)`, kind: 'error' });
+    if ((pr.ore ?? 0) < def.cost) return void p.sink.send({ t: 'toast', text: `Needs ${def.cost} ${ORE.name} — mine asteroids and unload here`, kind: 'error' });
+    pr.ore = (pr.ore ?? 0) - def.cost;
+    pr.escorts = (pr.escorts ?? 0) + 1;
+    const used = new Set([...s.ents.values()].filter((e): e is Escort => e.kind === EntKind.Escort && e.ownerId === p.id).map((e) => e.slot));
+    this.addEscort(s, p, used.has(0) ? 1 : 0);
+    p.sink.send({ t: 'toast', text: `${def.name} built and ready`, kind: 'reward' });
+    p.sink.send({ t: 'pilot', pilot: pr });
+  }
+
+  private killEscort(s: Sector, e: Escort, killer: Ship | null) {
+    e.dead = true;
+    s.ents.delete(e.id);
+    s.addFx({ k: 'boom', id: e.id, x: e.x, y: e.y }, e.x, e.y);
+    for (const p of s.players) if (p.targetId === e.id) {
+      p.targetId = null;
+      p.attacking = false;
+    }
+    const owner = s.ents.get(e.ownerId);
+    if (owner && owner.kind === EntKind.Player) {
+      owner.profile.escorts = Math.max(0, (owner.profile.escorts ?? 0) - 1);
+      owner.sink.send({ t: 'toast', text: `Your ${e.def.name} was destroyed`, kind: 'error' });
+      owner.sink.send({ t: 'pilot', pilot: owner.profile });
+    }
+    if (killer?.kind === EntKind.Player) this.reward(killer, 300, 600, 0, 15, `Enemy ${e.def.name} destroyed`, e.x, e.y);
+  }
+
+  /** Escorts hold formation behind the flagship and fire at its target. */
+  private tickEscort(s: Sector, e: Escort) {
+    const o = s.ents.get(e.ownerId);
+    if (!o || o.kind !== EntKind.Player || o.dead) {
+      s.ents.delete(e.id);
+      return;
+    }
+    const side = e.slot === 0 ? -1 : 1;
+    const fa = o.angle + Math.PI + side * 0.75;
+    e.destX = o.x + Math.cos(fa) * 170;
+    e.destY = o.y + Math.sin(fa) * 170;
+    const far = dist2(e.x, e.y, o.x, o.y) > 600 * 600;
+    e.speed = Math.max(320, o.speed * (o.boostUntil > this.now ? BOOST_MULT : 1)) * (far ? 1.6 : 1.15);
+    this.moveShip(s, e);
+    this.regen(e);
+    const t = o.attacking && o.targetId !== null ? s.ents.get(o.targetId) : undefined;
+    e.attacking = false;
+    if (t && isShip(t) && !t.dead && this.canDamage(s, e, t)) {
+      const d2 = dist2(e.x, e.y, t.x, t.y);
+      e.angle = Math.atan2(t.y - e.y, t.x - e.x);
+      e.attacking = true;
+      if (d2 <= e.def.range * e.def.range && this.now - e.lastFire >= 1000) {
+        e.lastFire = this.now;
+        s.addFx({ k: 'laser', a: e.id, b: t.id, ammo: 'x1', n: 1, w: ['pulse'] }, e.x, e.y);
+        this.damage(s, e, t, e.def.damage * rand(0.85, 1.15));
+      }
+    }
+  }
+
+  /** Mining: Attack on a selected asteroid draws ore into the cargo hold. */
+  private tickMining(s: Sector, p: Player, a: Asteroid) {
+    if (!p.attacking) return;
+    const d2 = dist2(p.x, p.y, a.x, a.y);
+    p.angle = Math.atan2(a.y - p.y, a.x - p.x);
+    if (d2 > MINING.range * MINING.range || this.now - p.lastFire < 1000) return;
+    const cap = CARGO[p.profile.ship] ?? DEFAULT_CARGO;
+    const free = cap - (p.profile.cargo ?? 0);
+    if (free <= 0) {
+      p.attacking = false;
+      p.sink.send({ t: 'toast', text: 'Cargo hold full — fly home to unload', kind: 'error' });
+      return;
+    }
+    p.lastFire = this.now;
+    const n = Math.min(MINING.perSecond, a.ore, free);
+    a.ore -= n;
+    p.profile.cargo = (p.profile.cargo ?? 0) + n;
+    s.addFx({ k: 'mine', a: p.id, b: a.id }, p.x, p.y);
+    if (a.ore <= 0) {
+      s.ents.delete(a.id);
+      p.targetId = null;
+      p.attacking = false;
+      s.respawns.push({ at: this.now + rand(30000, 50000), spawn: () => s.spawnAsteroid() });
+    }
+  }
+
+  private pickupOre(s: Sector, p: Player, b: Box) {
+    const cap = CARGO[p.profile.ship] ?? DEFAULT_CARGO;
+    const take = Math.min(b.amount, cap - (p.profile.cargo ?? 0));
+    if (take <= 0) return;
+    p.profile.cargo = (p.profile.cargo ?? 0) + take;
+    b.amount -= take;
+    if (b.amount <= 0) s.ents.delete(b.id);
+    s.addFx({ k: 'pickup', id: b.id, x: b.x, y: b.y }, b.x, b.y);
+    p.sink.send({ t: 'toast', text: `Salvaged ${formatNum(take)} ${ORE.name}`, kind: 'reward' });
+  }
+
   inRadiation(s: Sector, e: { x: number; y: number }) {
     return e.x < 0 || e.y < 0 || e.x > s.def.width || e.y > s.def.height;
   }
@@ -1154,7 +1389,7 @@ export class World {
     r.x += Math.cos(r.angle) * r.def.speed * DT;
     r.y += Math.sin(r.angle) * r.def.speed * DT;
     r.life -= DT;
-    const sizeOf = (e: Ship) => (e.kind === EntKind.Npc ? e.def.size : SHIPS[e.profile.ship]?.size ?? 34);
+    const sizeOf = (e: Ship) => (e.kind === EntKind.Player ? SHIPS[e.profile.ship]?.size ?? 34 : e.def.size);
     if (target && r.def.split && dist2(r.x, r.y, target.x, target.y) < r.def.split.range ** 2) {
       // cluster: burst into unguided bomblets aimed at the target
       s.ents.delete(r.id);
@@ -1253,12 +1488,15 @@ export class World {
     }
     if (e.kind === EntKind.Npc) return e.elite ? { i: e.id, k: e.kind, t: e.def.id, name: `Elite ${e.def.name}`, e: 1, x, y } : { i: e.id, k: e.kind, t: e.def.id, name: e.def.name, x, y };
     if (e.kind === EntKind.Rocket) return { i: e.id, k: e.kind, t: e.def.id, x, y };
+    if (e.kind === EntKind.Escort) return { i: e.id, k: e.kind, t: e.def.id, name: e.def.name.split(' ')[0], f: e.faction, o: e.ownerId, x, y };
+    if (e.kind === EntKind.Asteroid) return { i: e.id, k: e.kind, t: String(e.variant), x, y };
     return { i: e.id, k: e.kind, t: e.type, x, y };
   }
 
   private entState(s: Sector, e: Ent): EntState {
     if (e.kind === EntKind.Box) return [e.id, Math.round(e.x), Math.round(e.y), 0, 100, 0, 0];
     if (e.kind === EntKind.Rocket) return [e.id, Math.round(e.x), Math.round(e.y), Math.round(e.angle * 100), 100, 0, 0];
+    if (e.kind === EntKind.Asteroid) return [e.id, Math.round(e.x), Math.round(e.y), Math.round(e.angle * 100), Math.ceil((e.ore / e.maxOre) * 100), 0, 0];
     let flags = 0;
     if (e.attacking || (e.kind === EntKind.Npc && e.state === 'chase')) flags |= FLAG_ATTACKING;
     if (e.boostUntil > this.now) flags |= FLAG_BOOST;
@@ -1286,6 +1524,10 @@ export class World {
         for (const e of s.ents.values()) {
           if (e.kind === EntKind.Player && e.dead) continue;
           if (e.kind === EntKind.Player && e !== p && e.faction !== p.faction && this.cloaked(e)) continue;
+          if (e.kind === EntKind.Escort && e.faction !== p.faction) {
+            const o = s.ents.get(e.ownerId);
+            if (o && o.kind === EntKind.Player && this.cloaked(o)) continue;
+          }
           if (dist2(p.x, p.y, e.x, e.y) <= r2) visible.push(e);
         }
       }
@@ -1321,6 +1563,11 @@ export class World {
           rocketCdMax: ROCKETS[p.rocketType].cooldown * skillMods(p.profile.skills).rocketCooldown,
           rocketsOn: p.rocketsOn,
           rad: this.inRadiation(s, p),
+          cargo: p.profile.cargo ?? 0,
+          cargoMax: CARGO[p.profile.ship] ?? DEFAULT_CARGO,
+          escortsAlive: [...s.ents.values()].filter((e) => e.kind === EntKind.Escort && e.ownerId === p.id).length,
+          mining: p.attacking && p.targetId !== null && s.ents.get(p.targetId)?.kind === EntKind.Asteroid,
+          atBase: s.def.owner === p.faction && s.inSafeZone(p.x, p.y),
           radShield: Math.max(0, (p.profile.radShieldUntil ?? 0) - this.now),
           rocketType: p.rocketType,
           modules: p.profile.loadout.modules

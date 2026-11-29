@@ -421,6 +421,32 @@ export function shipDataUrl(shipId: string, faction: FactionId, size = 160): str
   return c.toDataURL();
 }
 
+function drawEscort(ctx: CanvasRenderingContext2D, c: number) {
+  engine(ctx, -0.7, 0, 0.3, c);
+  poly(ctx, [[0.9, 0], [0.3, 0.16], [0.0, 0.62], [-0.3, 0.6], [-0.2, 0.2], [-0.65, 0.18]]);
+  ctx.fillStyle = metal(ctx, 0x56606f);
+  ctx.fill();
+  hullStroke(ctx, c);
+  ctx.fillStyle = hex(c);
+  poly(ctx, [[0.0, 0.62], [-0.3, 0.6], [-0.26, 0.46], [-0.02, 0.48]], false);
+  ctx.fill();
+  poly(ctx, [[0.0, -0.62], [-0.3, -0.6], [-0.26, -0.46], [-0.02, -0.48]], false);
+  ctx.fill();
+  ctx.fillStyle = '#c9d2e0';
+  ctx.fillRect(0.1, -0.05, 0.6, 0.1);
+}
+
+/** PNG data URL of the escort for DOM previews (fleet tab). */
+export function escortDataUrl(faction: FactionId, size = 96): string {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = size;
+  const ctx = cv.getContext('2d')!;
+  unit(ctx, size);
+  ctx.rotate(-Math.PI / 2);
+  drawEscort(ctx, FACTIONS[faction]?.color ?? 0xffffff);
+  return cv.toDataURL();
+}
+
 const cache = new Map<string, Texture>();
 function cached(key: string, make: () => Texture) {
   let t = cache.get(key);
@@ -444,6 +470,71 @@ export const Tex = {
       canvasTex(256, (ctx, s) => {
         unit(ctx, s);
         (NPC_DRAW[id] ?? NPC_DRAW.mite)(ctx, def?.color ?? 0xff0000);
+      }),
+    );
+  },
+  /** Fleet prototype: faceted asteroid with glowing Iridite crystal veins. */
+  asteroid(variant: number) {
+    return cached(`asteroid:${variant}`, () =>
+      canvasTex(192, (ctx, s) => {
+        ctx.translate(s / 2, s / 2);
+        let seed = 17 + variant * 31;
+        const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+        const pts: [number, number][] = [];
+        const n = 9 + variant;
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * Math.PI * 2;
+          const r = 62 + rnd() * 24;
+          pts.push([Math.cos(a) * r, Math.sin(a) * r]);
+        }
+        ctx.beginPath();
+        pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+        ctx.closePath();
+        const g = ctx.createLinearGradient(-70, -70, 70, 70);
+        g.addColorStop(0, '#7a8294');
+        g.addColorStop(0.5, '#4a5060');
+        g.addColorStop(1, '#22262f');
+        ctx.fillStyle = g;
+        ctx.fill();
+        ctx.strokeStyle = '#11141a';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        // facets
+        ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+        ctx.lineWidth = 2;
+        for (let i = 0; i < n; i += 2) {
+          ctx.beginPath();
+          ctx.moveTo(pts[i][0] * 0.95, pts[i][1] * 0.95);
+          ctx.lineTo(pts[i][0] * 0.2 + (rnd() - 0.5) * 20, pts[i][1] * 0.2 + (rnd() - 0.5) * 20);
+          ctx.stroke();
+        }
+        // crystal veins
+        ctx.shadowColor = '#5ff2d0';
+        ctx.shadowBlur = 14;
+        ctx.fillStyle = '#7dffe0';
+        for (let i = 0; i < 4 + variant; i++) {
+          const a = rnd() * Math.PI * 2;
+          const r = 15 + rnd() * 40;
+          const cx = Math.cos(a) * r;
+          const cy = Math.sin(a) * r;
+          ctx.beginPath();
+          ctx.moveTo(cx, cy - 10);
+          ctx.lineTo(cx + 5, cy);
+          ctx.lineTo(cx, cy + 10);
+          ctx.lineTo(cx - 5, cy);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }),
+    );
+  },
+  /** Fleet prototype: small escort gunboat (original design), faction-tinted fins. */
+  escort(faction: FactionId) {
+    const c = FACTIONS[faction]?.color ?? 0xffffff;
+    return cached(`escort:${faction}`, () =>
+      canvasTex(128, (ctx, s) => {
+        unit(ctx, s);
+        drawEscort(ctx, c);
       }),
     );
   },
@@ -573,7 +664,7 @@ export const Tex = {
     );
   },
   box(type: string) {
-    const color = type === 'credits' ? 0xffd34a : type === 'aether' ? 0xc06bff : 0x5dff9a;
+    const color = type === 'credits' ? 0xffd34a : type === 'aether' ? 0xc06bff : type === 'ore' ? 0x5ff2d0 : 0x5dff9a;
     return cached(`box:${type}`, () =>
       canvasTex(96, (ctx, s) => {
         ctx.translate(s / 2, s / 2);

@@ -1,4 +1,4 @@
-import { RAD_SHIELD, DAMAGE_TYPE_LABEL, ROCKETS, rocketRange, type ItemDef, RESPEC_COST, SKILLS, skillPointsFree, ACHIEVEMENTS, AMMO, AMMO_PACK, FACTIONS, ITEMS, NPCS, SHIPS, SHIP_IDS, STREAK_REWARDS, formatNum, missionLabel, titleOf, type Currency, type FactionId, type Loadout } from '@gw/shared';
+import { ESCORTS, FLEET, ORE, CARGO, DEFAULT_CARGO, RAD_SHIELD, DAMAGE_TYPE_LABEL, ROCKETS, rocketRange, type ItemDef, RESPEC_COST, SKILLS, skillPointsFree, ACHIEVEMENTS, AMMO, AMMO_PACK, FACTIONS, ITEMS, NPCS, SHIPS, SHIP_IDS, STREAK_REWARDS, formatNum, missionLabel, titleOf, type Currency, type FactionId, type Loadout } from '@gw/shared';
 import { api, legalUrl, serverUrl } from '../api';
 import { emit, on, state } from '../state';
 import type { Net } from '../net';
@@ -6,9 +6,9 @@ import { h } from './dom';
 import { setHaptics } from '../haptics';
 import { setSetting, settings as cfg } from '../settings';
 import { sfx } from '../audio';
-import { shipDataUrl } from '../game/textures';
+import { escortDataUrl, shipDataUrl } from '../game/textures';
 
-export type Tab = 'missions' | 'skills' | 'hangar' | 'shop' | 'pilots' | 'settings';
+export type Tab = 'missions' | 'skills' | 'fleet' | 'hangar' | 'shop' | 'pilots' | 'settings';
 let current: Tab = 'hangar';
 
 const price = (n: number, c: Currency, freeLabel = true) => h('span', { class: `price ${c}` }, n === 0 && freeLabel ? 'FREE' : formatNum(n));
@@ -30,7 +30,7 @@ export function openMenu(net: Net, tab?: Tab) {
   });
   document.body.append(overlay);
 
-  const labels: Record<Tab, string> = { missions: 'Missions', skills: 'Skills', hangar: 'Hangar', shop: 'Shop', pilots: 'Pilots', settings: 'Settings' };
+  const labels: Record<Tab, string> = { missions: 'Missions', skills: 'Skills', fleet: 'Fleet', hangar: 'Hangar', shop: 'Shop', pilots: 'Pilots', settings: 'Settings' };
   const render = () => {
     tabs.replaceChildren(
       ...(Object.keys(labels) as Tab[]).map((t) =>
@@ -49,7 +49,7 @@ export function openMenu(net: Net, tab?: Tab) {
     if (p) wallet.replaceChildren(price(p.credits, 'credits', false), price(p.aether, 'aether', false));
     const scroll = body.scrollTop;
     body.replaceChildren(
-      current === 'missions' ? missions(net) : current === 'skills' ? skills(net) : current === 'hangar' ? hangar(net) : current === 'shop' ? shop(net) : current === 'pilots' ? pilots() : settings(destroy),
+      current === 'missions' ? missions(net) : current === 'skills' ? skills(net) : current === 'fleet' ? fleet(net) : current === 'hangar' ? hangar(net) : current === 'shop' ? shop(net) : current === 'pilots' ? pilots() : settings(destroy),
     );
     body.scrollTop = scroll;
   };
@@ -330,6 +330,54 @@ function pilots() {
     })
     .catch((e) => box.replaceChildren(h('p', { class: 'hint' }, e.message)));
   return box;
+}
+
+/** Fleet prototype: shipyard (only usable at your home station). */
+function fleet(net: Net) {
+  const p = state.pilot!;
+  const me = state.me;
+  const atBase = !!me?.atBase;
+  const built = p.escorts ?? 0;
+  const ore = p.ore ?? 0;
+  const cap = CARGO[p.ship] ?? DEFAULT_CARGO;
+  const def = ESCORTS.lancer;
+  const slots = Array.from({ length: FLEET.maxEscorts }, (_, i) =>
+    h('div', { class: `fleet-slot ${i < built ? 'filled' : ''}` }, h('img', { src: escortDataUrl(p.faction, 64), alt: '' }), h('small', {}, i < built ? def.name.split(' ')[0] : 'Empty')),
+  );
+  return h(
+    'div',
+    { class: 'fleet' },
+    h(
+      'div',
+      { class: 'fleet-head' },
+      h('div', {}, h('b', { class: 'ore' }, `◇ ${formatNum(ore)} ${ORE.name}`), h('small', {}, ' stored at your station')),
+      h('small', { class: 'hint' }, `Cargo hold ${formatNum(me?.cargo ?? 0)}/${formatNum(cap)}`),
+    ),
+    h('h3', {}, `Escorts ${built}/${FLEET.maxEscorts}`),
+    h('div', { class: 'fleet-slots' }, ...slots),
+    h(
+      'div',
+      { class: 'shop-item' },
+      h(
+        'div',
+        { class: 'shop-main' },
+        h('b', {}, def.name),
+        h('small', {}, `${formatNum(def.hull)} hull · ${formatNum(def.shield)} shield · ${def.damage} dmg/s · follows you, fires at your target and absorbs ${Math.round(FLEET.screenShare * 100)}% of the damage aimed at you`),
+      ),
+      h(
+        'button',
+        { class: 'btn buy', disabled: !atBase || built >= FLEET.maxEscorts || ore < def.cost, onclick: () => net.send({ t: 'build', id: def.id }) },
+        h('span', { class: 'price ore' }, `${def.cost} ${ORE.name}`),
+      ),
+    ),
+    h(
+      'p',
+      { class: 'hint' },
+      atBase
+        ? 'Built instantly from ore. Destroyed escorts must be rebuilt, and if your flagship dies the whole fleet and your cargo are lost.'
+        : '🔒 The shipyard only works at your home station. Mine Iridite from asteroids (select one, press Attack), then fly home to unload and build.',
+    ),
+  );
 }
 
 function skills(net: Net) {

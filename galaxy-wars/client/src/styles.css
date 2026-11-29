@@ -485,3 +485,19 @@ input { font: inherit; -webkit-user-select: text; user-select: text; }
 .ship-card .role { font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; color: #9fdcff; }
 .compare { color: #8dffb5; }
 .compare.worse { color: #ff9a8a; }
+
+/* ---------------------------------------------------------------- fleet prototype */
+.cargo-row { display: flex; align-items: center; gap: 6px; margin-top: 5px; font-size: 12px; color: #5ff2d0; }
+.cargo-row .bar { flex: 1; height: 5px; margin: 0; min-width: 50px; }
+.bar.cargo i { background: linear-gradient(90deg, #2bbf9f, #5ff2d0); box-shadow: 0 0 6px rgba(95, 242, 208, 0.6); }
+.cargo-row.full .cargo-val { color: #ffb36a; font-weight: 800; }
+.cargo-label { white-space: nowrap; }
+.fleet-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.fleet-head .ore, .price.ore { color: #5ff2d0; }
+.price.ore::before { background: linear-gradient(135deg, #b8fff0, #2bbf9f); border-radius: 2px; transform: rotate(45deg) scale(0.8); }
+.fleet-slots { display: flex; gap: 8px; margin-bottom: 10px; }
+.fleet-slot { width: 84px; padding: 8px; border-radius: 12px; border: 1px dashed var(--line-strong); text-align: center; color: var(--muted); }
+.fleet-slot img { width: 40px; height: 40px; opacity: 0.25; filter: grayscale(1); }
+.fleet-slot.filled { border-style: solid; border-color: rgba(125, 255, 155, 0.6); color: #7dff9b; }
+.fleet-slot.filled img { opacity: 1; filter: none; }
+.fleet-slot small { display: block; }

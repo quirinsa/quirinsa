@@ -98,6 +98,12 @@ class EntView {
     } else if (def.k === EntKind.Npc) {
       tex = Tex.npc(def.t);
       size = (NPCS[def.t]?.size ?? 30) * 2.4;
+    } else if (def.k === EntKind.Escort) {
+      tex = Tex.escort(def.f ?? 'nova');
+      size = 22 * 2.4;
+    } else if (def.k === EntKind.Asteroid) {
+      tex = Tex.asteroid(Number(def.t) || 0);
+      size = 150 + (Number(def.t) || 0) * 25;
     } else if (def.k === EntKind.Rocket) {
       tex = Tex.rocket(def.t, ROCKETS[def.t]?.color ?? 0xffb04a);
       size = def.t === 'torpedo' ? 84 : def.t === 'swarm' ? 40 : def.t === 'bomblet' ? 32 : 62;
@@ -119,8 +125,8 @@ class EntView {
       this.accent.width = this.accent.height = this.sprite.width;
     }
 
-    if (def.k === EntKind.Player || def.k === EntKind.Npc) {
-      const color = def.k === EntKind.Player ? FACTIONS[def.f ?? 'nova'].color : NPCS[def.t]?.color ?? 0xff4444;
+    if (def.k === EntKind.Player || def.k === EntKind.Npc || def.k === EntKind.Escort) {
+      const color = def.k === EntKind.Player || def.k === EntKind.Escort ? FACTIONS[def.f ?? 'nova'].color : NPCS[def.t]?.color ?? 0xff4444;
       this.engine = new Sprite(Tex.glow());
       this.engine.anchor.set(0.5);
       this.engine.tint = color;
@@ -142,9 +148,10 @@ class EntView {
       this.flashFx.alpha = 0;
       this.root.addChild(this.flashFx);
 
-      const nl = def.k === EntKind.Npc ? npcLabel(def) : null;
+      const nl = def.k === EntKind.Npc ? npcLabel(def) : def.k === EntKind.Escort ? { text: def.o === state.myId ? 'Escort' : `${def.name} escort`, fill: def.f === state.pilot?.faction ? '#7dff9b' : FACTIONS[def.f ?? 'nova'].css } : null;
       const name = def.k === EntKind.Player ? `[${def.lvl}] ${def.name}${def.title ? `\n«${def.title}»` : ''}` : nl!.text;
-      const fill = isMe ? '#ffffff' : def.k === EntKind.Player ? (def.f === state.pilot?.faction ? '#7dff9b' : FACTIONS[def.f ?? 'nova'].css) : nl!.fill;
+      const escortFill = def.k === EntKind.Escort ? nl!.fill : null;
+      const fill = isMe ? '#ffffff' : escortFill ?? (def.k === EntKind.Player ? (def.f === state.pilot?.faction ? '#7dff9b' : FACTIONS[def.f ?? 'nova'].css) : nl!.fill);
       if (def.e) {
         const halo = new Sprite(Tex.glow());
         halo.anchor.set(0.5);
@@ -678,7 +685,7 @@ export class Game {
     let best: EntView | null = null;
     let bestD = Infinity;
     for (const v of this.ents.values()) {
-      if (v.def.k === EntKind.Box || v.def.k === EntKind.Rocket || v.def.i === state.myId) continue;
+      if (v.def.k === EntKind.Box || v.def.k === EntKind.Rocket || v.def.i === state.myId || (v.def.k === EntKind.Escort && v.def.o === state.myId)) continue;
       const r = Math.max(60, v.size * 0.6) + 24 / this.zoom;
       const d = Math.hypot(v.x - wx, v.y - wy);
       if (d < r && d < bestD) {
@@ -933,6 +940,23 @@ export class Game {
       }
       case 'rocket':
         break;
+      case 'mine': {
+        const from = this.pos(f.a);
+        const to = this.pos(f.b);
+        if (!from || !to) return;
+        const glow = this.pool.get(Tex.beam());
+        glow.anchor.set(0, 0.5);
+        glow.tint = 0x5ff2d0;
+        const core = this.pool.get(Tex.beam());
+        core.anchor.set(0, 0.5);
+        this.beams.push({ glow, core, from: f.a, to: f.b, off: 0, life: 900, max: 900, cls: 'beam' });
+        for (let k = 0; k < 6; k++) {
+          const a = Math.random() * Math.PI * 2;
+          this.particle(Tex.glow(), to.x + Math.cos(a) * 40, to.y + Math.sin(a) * 40, { vx: (from.x - to.x) * 0.9, vy: (from.y - to.y) * 0.9, size: 14, life: 900, tint: 0x7dffe0, grow: -0.6 });
+        }
+        if (f.a === state.myId) sfx('beam', 0.5);
+        break;
+      }
       case 'intercept': {
         // point defense: a quick tracer from the ship to the rocket, then a small pop
         const from = this.pos(f.a);
@@ -1053,8 +1077,8 @@ export class Game {
   hostiles(): EntView[] {
     const out: EntView[] = [];
     for (const v of this.ents.values()) {
-      if (v.def.i === state.myId || v.def.k === EntKind.Box || v.def.k === EntKind.Rocket) continue;
-      if (v.def.k === EntKind.Player && v.def.f === state.pilot?.faction) continue;
+      if (v.def.i === state.myId || v.def.k === EntKind.Box || v.def.k === EntKind.Rocket || v.def.k === EntKind.Asteroid) continue;
+      if ((v.def.k === EntKind.Player || v.def.k === EntKind.Escort) && v.def.f === state.pilot?.faction) continue;
       out.push(v);
     }
     return out.sort((a, b) => Math.hypot(a.x - this.me.x, a.y - this.me.y) - Math.hypot(b.x - this.me.x, b.y - this.me.y));
@@ -1170,6 +1194,11 @@ export class Game {
         const ty = v.y - Math.sin(v.a) * v.size * 0.3;
         this.particle(Tex.glow(), tx, ty, { size: 30, life: 380, tint: col, grow: -0.6, alpha: 0.85 });
         this.particle(Tex.glow(), tx, ty, { size: 40, life: 900, tint: 0x8890a0, grow: 0.8, alpha: 0.25, optional: true });
+        continue;
+      }
+      if (v.def.k === EntKind.Asteroid) {
+        v.sprite.rotation += dt * 0.06 * ((v.def.i % 2) * 2 - 1);
+        v.sprite.alpha = 0.55 + 0.45 * (v.hp / 100);
         continue;
       }
       if (v.def.k === EntKind.Box) {
@@ -1457,6 +1486,8 @@ export class Game {
     for (const v of this.ents.values()) {
       if (v.def.i === state.myId) continue;
       if (v.def.k === EntKind.Rocket) out.push({ x: v.x, y: v.y, c: '#ffb04a', r: 0.9 });
+      else if (v.def.k === EntKind.Asteroid) out.push({ x: v.x, y: v.y, c: '#5ff2d0', r: 1.4 });
+      else if (v.def.k === EntKind.Escort) out.push({ x: v.x, y: v.y, c: v.def.f === state.pilot?.faction ? '#7dff9b' : FACTIONS[v.def.f ?? 'nova'].css, r: 1.4 });
       else if (v.def.k === EntKind.Box) out.push({ x: v.x, y: v.y, c: '#ffe27a', r: 1.2 });
       else if (v.def.k === EntKind.Npc) out.push({ x: v.x, y: v.y, c: '#ff4a5a', r: 1.8 });
       else out.push({ x: v.x, y: v.y, c: v.def.f === state.pilot?.faction ? '#7dff9b' : FACTIONS[v.def.f ?? 'nova'].css, r: 2.4 });

@@ -79,3 +79,32 @@ spielt ihn und entscheidet dann, bevor Research, Kommandopunkte und Missionen da
 - Wie viel Ladung geht beim Tod verloren (alles oder ein Teil)? Kann der Gegner sie aufsammeln?
 - Ersetzt Bauen das Kaufen komplett, auch für Waffen, Raketen und Module? Oder nur für Schiffe?
 - Wie passt das zu den bestehenden Credits und zu Aether (Premium nur für temporäre Boni)?
+
+---
+
+## Prototyp gebaut (Branch `claude/fleet-prototype`, 2026-11-29)
+
+Auf Quirins Wunsch als **separater Branch**. Der Hauptbranch `claude/happy-mayer-qmoe1o` ist unverändert.
+
+**Enthalten (kleiner Kern):**
+- **Asteroiden** mit dem Erz **Iridite** (20 pro Sektor, in der Rift doppelt so ergiebig). Abbau: Asteroid
+  antippen, dann Angriff. 18 Erz pro Sekunde, Reichweite 420.
+- **Laderaum** pro Schiff (Sparrow 120, Falcon 200, Bastion 320, Warden 400 …). Wird automatisch an der eigenen
+  Station entladen.
+- **Beim Tod** fällt die ganze Ladung als Erzkiste ins All, die andere einsammeln können. Die Begleiter gehen
+  mit dem Flaggschiff verloren.
+- **Werft** (Menü → Fleet): Lancer-Begleiter für 100 Iridite, **ohne Timer**, nur an der eigenen Station,
+  maximal 2.
+- **Begleiter:** fliegen in Formation, feuern auf dein Ziel und **fangen 80 % des Schadens ab**, der auf dich
+  zielt, solange sie leben und in der Nähe sind. Gegner können sie gezielt abschießen (Belohnung 600 Credits).
+- **Erster Kreislauf:** eine volle Sparrow-Ladung entspricht einem Begleiter.
+
+**Bewusst noch nicht:** Research, Kommandopunkte, Missionen, mehrere Erzsorten, Begleiter-Befehle
+(Angriff/Schutz/Rückzug), Bauen statt Kaufen für Waffen und Module.
+
+**Zum Testen:**
+```bash
+cd ~/quirinsa && git fetch origin && git checkout claude/fleet-prototype
+cd galaxy-wars && npm install && npm run dev
+```
+Zurück zum Hauptstand: `git checkout claude/happy-mayer-qmoe1o`.

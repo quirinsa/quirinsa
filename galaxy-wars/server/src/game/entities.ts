@@ -1,4 +1,4 @@
-import type { AmmoId, FactionId, ItemDef, NpcDef, PilotProfile, RocketDef, ServerMsg } from '@gw/shared';
+import type { AmmoId, EscortDef, FactionId, ItemDef, NpcDef, PilotProfile, RocketDef, ServerMsg } from '@gw/shared';
 import { EntKind } from '@gw/shared';
 
 let nextId = 1;
@@ -98,7 +98,7 @@ export interface Rocket extends Base {
   damage: number;
 }
 
-export type BoxType = 'credits' | 'aether' | 'ammo';
+export type BoxType = 'credits' | 'aether' | 'ammo' | 'ore';
 
 export interface Box extends Base {
   kind: EntKind.Box;
@@ -106,7 +106,24 @@ export interface Box extends Base {
   amount: number;
 }
 
-export type Ent = Player | Npc | Box | Rocket;
-export type Ship = Player | Npc;
+/** Fleet prototype: an escort ship that follows its flagship and screens it. */
+export interface Escort extends ShipBase {
+  kind: EntKind.Escort;
+  def: EscortDef;
+  ownerId: number;
+  faction: FactionId;
+  slot: number;
+}
 
-export const isShip = (e: Ent): e is Ship => e.kind === EntKind.Player || e.kind === EntKind.Npc;
+/** Fleet prototype: a mineable asteroid. */
+export interface Asteroid extends Base {
+  kind: EntKind.Asteroid;
+  ore: number;
+  maxOre: number;
+  variant: number;
+}
+
+export type Ent = Player | Npc | Box | Rocket | Escort | Asteroid;
+export type Ship = Player | Npc | Escort;
+
+export const isShip = (e: Ent): e is Ship => e.kind === EntKind.Player || e.kind === EntKind.Npc || e.kind === EntKind.Escort;
