@@ -481,3 +481,7 @@ input { font: inherit; -webkit-user-select: text; user-select: text; }
 /* short landscape (Safari bars): only one helper card at a time in the left column */
 @media (max-height: 360px) { .hud-top-left:has(.tip:not(.hidden)) .tutorial { display: none; } }
 @media (max-width: 560px) { .h3-note { float: none; display: block; margin-top: 2px; } }
+.mod-cloak { color: #c7a8ff; }
+.ship-card .role { font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; color: #9fdcff; }
+.compare { color: #8dffb5; }
+.compare.worse { color: #ff9a8a; }

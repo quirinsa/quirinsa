@@ -38,6 +38,7 @@ const ICON = {
   flare: `<svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" fill="currentColor"/><path d="M5 19l2-2M19 19l-2-2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
   shieldBoost: `<svg viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v8M8 11h8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`,
   repair: `<svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8 6.2 21l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.6-.6-2.4z" fill="currentColor"/></svg>`,
+  cloak: `<svg viewBox="0 0 24 24"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M4 20L20 4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`,
   menu: `<svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`,
   chat: `<svg viewBox="0 0 24 24"><path d="M4 5h16v10H9l-5 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`,
   home: `<svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9h-6v-6H9v6H3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`,
@@ -197,7 +198,10 @@ export function mountHud(root: HTMLElement, game: Game, net: Net) {
           const b = h('button', { class: `act mod mod-${it?.effect ?? 'x'}`, 'aria-label': it?.name ?? m.id, title: `${it?.name ?? m.id}: ${it?.desc ?? ''}` });
           b.innerHTML = `${ICON[(it?.effect ?? 'flare') as keyof typeof ICON] ?? ''}<div class="cd"></div>`;
           b.addEventListener('pointerdown', (e) => e.stopPropagation());
-          b.addEventListener('click', () => net.send({ t: 'module', index: i }));
+          b.addEventListener('click', () => {
+            if (it?.effect === 'cloak' && (state.me?.modules[i]?.cd ?? 1) <= 0) sfx('cloak');
+            net.send({ t: 'module', index: i });
+          });
           return b;
         }),
       );

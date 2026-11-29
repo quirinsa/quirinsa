@@ -6,7 +6,7 @@ type Sfx =
   | 'laser1' | 'laser2' | 'laser3' | 'npcLaser' | 'hit' | 'shieldHit' | 'crit' | 'hurt'
   | 'rocket' | 'boom' | 'bigBoom' | 'pickup' | 'coin' | 'tap' | 'levelUp' | 'streak'
   | 'error' | 'boost' | 'jump' | 'lock' | 'mission'
-  | 'gatling' | 'rail' | 'beam' | 'launch' | 'flare' | 'shieldUp' | 'repair' | 'toggleOn' | 'toggleOff';
+  | 'gatling' | 'rail' | 'beam' | 'launch' | 'flare' | 'shieldUp' | 'repair' | 'toggleOn' | 'toggleOff' | 'pd' | 'cloak';
 
 let ctx: AudioContext | null = null;
 let master: GainNode, sfxBus: GainNode, musicBus: GainNode, comp: DynamicsCompressorNode;
@@ -273,6 +273,15 @@ export function sfx(name: Sfx, vol = 1) {
       break;
     case 'repair':
       [523, 659, 784].forEach((f, i) => tone('sine', f, f * 1.02, 0.3, 0.06 * v, i * 0.08));
+      break;
+    case 'pd':
+      // point-defense burst + small interception pop
+      for (let i = 0; i < 3; i++) noiseBurst(0.03, 0.08 * v, 'bandpass', 3200, 1800, i * 0.035, 4);
+      thump(220, 70, 0.18, 0.18 * v, 0.1);
+      break;
+    case 'cloak':
+      tone('sine', 900, 120, 0.6, 0.08 * v);
+      noiseBurst(0.6, 0.05 * v, 'bandpass', 4000, 300, 0, 3);
       break;
     case 'toggleOn':
       tone('square', 660, 990, 0.08, 0.05 * v);

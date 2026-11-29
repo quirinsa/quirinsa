@@ -57,13 +57,18 @@ export interface ShipDef {
   /** visual scale for renderer */
   size: number;
   desc: string;
+  role?: string;
 }
 
 export const SHIPS: Record<string, ShipDef> = {
-  sparrow: { id: 'sparrow', name: 'Sparrow', price: 0, currency: 'credits', hull: 4000, laserSlots: 1, genSlots: 1, speed: 320, moduleSlots: 1, minLevel: 1, size: 34, desc: 'Nimble starter scout.' },
-  falcon: { id: 'falcon', name: 'Falcon', price: 25000, currency: 'credits', hull: 12000, laserSlots: 3, genSlots: 3, speed: 300, moduleSlots: 2, minLevel: 3, size: 42, desc: 'Reliable frontline fighter.' },
-  phantom: { id: 'phantom', name: 'Phantom', price: 5000, currency: 'aether', hull: 20000, laserSlots: 5, genSlots: 4, speed: 345, moduleSlots: 3, minLevel: 6, size: 46, desc: 'Fast striker with a deadly bite.' },
-  warden: { id: 'warden', name: 'Warden', price: 20000, currency: 'aether', hull: 48000, laserSlots: 8, genSlots: 8, speed: 270, moduleSlots: 3, minLevel: 10, size: 60, desc: 'Flagship-class battle cruiser.' },
+  sparrow: { id: 'sparrow', name: 'Sparrow', price: 0, currency: 'credits', hull: 4000, laserSlots: 1, genSlots: 1, speed: 320, moduleSlots: 1, minLevel: 1, size: 34, role: 'Scout', desc: 'Nimble starter scout.' },
+  falcon: { id: 'falcon', name: 'Falcon', price: 25000, currency: 'credits', hull: 12000, laserSlots: 3, genSlots: 3, speed: 300, moduleSlots: 2, minLevel: 3, size: 42, role: 'Fighter', desc: 'Reliable frontline fighter.' },
+  phantom: { id: 'phantom', name: 'Phantom', price: 5000, currency: 'aether', hull: 20000, laserSlots: 5, genSlots: 4, speed: 345, moduleSlots: 3, minLevel: 6, size: 46, role: 'Striker', desc: 'Fast striker with a deadly bite.' },
+  wasp: { id: 'wasp', name: 'Wasp', price: 12000, currency: 'credits', hull: 7000, laserSlots: 2, genSlots: 1, speed: 385, moduleSlots: 2, minLevel: 2, size: 34, role: 'Interceptor', desc: 'Fastest hull in the fleet. Outruns most rockets.' },
+  bastion: { id: 'bastion', name: 'Bastion', price: 60000, currency: 'credits', hull: 32000, laserSlots: 2, genSlots: 6, speed: 245, moduleSlots: 2, minLevel: 5, size: 52, role: 'Tank', desc: 'Massive shields and hull, slow.' },
+  raptor: { id: 'raptor', name: 'Raptor', price: 3000, currency: 'aether', hull: 16000, laserSlots: 7, genSlots: 2, speed: 300, moduleSlots: 2, minLevel: 7, size: 48, role: 'Gunship', desc: 'All guns, thin armor.' },
+  spectre: { id: 'spectre', name: 'Spectre', price: 9000, currency: 'aether', hull: 22000, laserSlots: 4, genSlots: 4, speed: 360, moduleSlots: 4, minLevel: 8, size: 46, role: 'Stealth', desc: 'Extra module slot for cloak, flares and point defense.' },
+  warden: { id: 'warden', name: 'Warden', price: 20000, currency: 'aether', hull: 48000, laserSlots: 8, genSlots: 8, speed: 270, moduleSlots: 3, minLevel: 10, size: 60, role: 'Cruiser', desc: 'Flagship-class battle cruiser.' },
 };
 export const SHIP_IDS = Object.keys(SHIPS);
 
@@ -71,7 +76,7 @@ export type ItemKind = 'laser' | 'gen' | 'module';
 /** visual + behavior family of a gun */
 export type WeaponClass = 'pulse' | 'beam' | 'gatling' | 'rail';
 export type DamageType = 'energy' | 'kinetic';
-export type ModuleEffect = 'shieldBoost' | 'repair' | 'flare';
+export type ModuleEffect = 'shieldBoost' | 'repair' | 'flare' | 'pointDefense' | 'speed' | 'cloak';
 
 export interface ItemDef {
   id: string;
@@ -96,6 +101,10 @@ export interface ItemDef {
   // ---- modules
   effect?: ModuleEffect;
   cooldown?: number;
+  /** passive modules work automatically (no button) */
+  passive?: boolean;
+  /** point defense: interception range */
+  pdRange?: number;
 }
 
 const gun = (id: string, cls: WeaponClass, dmgType: DamageType, name: string, price: number, currency: Currency, value: number, minLevel: number, optimal: number, range: number, vsShield: number, vsHull: number, blurb: string): ItemDef => ({
@@ -121,6 +130,13 @@ export const ITEMS: Record<string, ItemDef> = {
   // Active modules (button + cooldown)
   aegis: { id: 'aegis', kind: 'module', effect: 'shieldBoost', name: 'Aegis Booster', price: 6000, currency: 'credits', value: 0.6, cooldown: 40000, minLevel: 2, desc: 'Instantly restores 60% shield.' },
   medic: { id: 'medic', kind: 'module', effect: 'repair', name: 'Repair Pulse', price: 9000, currency: 'credits', value: 0.35, cooldown: 60000, minLevel: 3, desc: 'Repairs 35% hull over 5 s.' },
+  cloak: { id: 'cloak', kind: 'module', effect: 'cloak', name: 'Phase Cloak', price: 2500, currency: 'aether', value: 15000, cooldown: 60000, minLevel: 6, desc: 'Invisible to enemies for 15 s. Firing breaks it.' },
+  // Passive modules: always on, but each takes a slot
+  pd1: { id: 'pd1', kind: 'module', effect: 'pointDefense', passive: true, name: 'PD-1 Point Defense', price: 7000, currency: 'credits', value: 1, pdRange: 320, cooldown: 1400, minLevel: 3, desc: 'Shoots down incoming rockets (1 per 1.4 s, 320 range).' },
+  pd2: { id: 'pd2', kind: 'module', effect: 'pointDefense', passive: true, name: 'PD-2 Point Defense', price: 22000, currency: 'credits', value: 2, pdRange: 420, cooldown: 850, minLevel: 6, desc: 'Shoots down incoming rockets (1 per 0.85 s, 420 range).' },
+  pd3: { id: 'pd3', kind: 'module', effect: 'pointDefense', passive: true, name: 'PD-3 Point Defense', price: 2000, currency: 'aether', value: 3, pdRange: 520, cooldown: 500, minLevel: 9, desc: 'Shoots down incoming rockets (1 per 0.5 s, 520 range).' },
+  ad1: { id: 'ad1', kind: 'module', effect: 'speed', passive: true, name: 'Afterdrive A-1', price: 8000, currency: 'credits', value: 0.1, minLevel: 2, desc: '+10% speed.' },
+  ad2: { id: 'ad2', kind: 'module', effect: 'speed', passive: true, name: 'Afterdrive A-2', price: 1500, currency: 'aether', value: 0.18, minLevel: 6, desc: '+18% speed.' },
   flare: { id: 'flare', kind: 'module', effect: 'flare', name: 'Decoy Flares', price: 5000, currency: 'credits', value: 0, cooldown: 25000, minLevel: 1, desc: 'Incoming rockets lose their lock.' },
 };
 export const ITEM_IDS = Object.keys(ITEMS);
@@ -157,6 +173,12 @@ export interface RocketDef {
   cooldown: number;
   /** area damage radius (0 = single target) */
   splash: number;
+  /** launches this many at once (swarm) */
+  count?: number;
+  /** splits into submunitions near the target (cluster) */
+  split?: { into: string; count: number; range: number };
+  /** not sold in the shop (submunitions) */
+  hidden?: boolean;
   pack: number;
   price: number;
   currency: Currency;
@@ -168,9 +190,11 @@ export interface RocketDef {
 export const ROCKETS: Record<string, RocketDef> = {
   dart: { id: 'dart', name: 'Dart Rocket', damage: 700, speed: 780, turn: 3.6, life: 1.6, cooldown: 3000, splash: 0, pack: 20, price: 1000, currency: 'credits', minLevel: 1, color: 0xffb04a, desc: 'Fast and agile. Hard to dodge.' },
   hammer: { id: 'hammer', name: 'Hammer Rocket', damage: 1600, speed: 600, turn: 2.4, life: 2.2, cooldown: 4000, splash: 0, pack: 20, price: 4000, currency: 'credits', minLevel: 3, color: 0xff6a3a, desc: 'Heavy warhead. Boost can outrun it.' },
-  cluster: { id: 'cluster', name: 'Cluster Rocket', damage: 1100, speed: 560, turn: 2.2, life: 2.2, cooldown: 5000, splash: 280, pack: 10, price: 6000, currency: 'credits', minLevel: 5, color: 0xffe14a, desc: 'Bursts and hits everything nearby.' },
+  swarm: { id: 'swarm', name: 'Swarm Pod', damage: 260, count: 6, speed: 950, turn: 4.6, life: 0.95, cooldown: 5000, splash: 0, pack: 10, price: 5000, currency: 'credits', minLevel: 4, color: 0x7dff6a, desc: '6 fast mini-rockets. Can\'t be outrun, overwhelms point defense.' },
+  cluster: { id: 'cluster', name: 'Cluster Rocket', damage: 300, speed: 560, turn: 2.2, life: 2.4, cooldown: 5000, splash: 0, split: { into: 'bomblet', count: 5, range: 260 }, pack: 10, price: 6000, currency: 'credits', minLevel: 5, color: 0xffe14a, desc: 'Splits into 5 unguided bomblets near the target.' },
+  bomblet: { id: 'bomblet', name: 'Bomblet', damage: 380, speed: 620, turn: 0, life: 0.6, cooldown: 0, splash: 90, pack: 0, price: 0, currency: 'credits', minLevel: 99, color: 0xffe14a, desc: '', hidden: true },
   nova: { id: 'nova', name: 'Nova Rocket', damage: 3200, speed: 680, turn: 3.0, life: 2.0, cooldown: 4000, splash: 0, pack: 10, price: 120, currency: 'aether', minLevel: 6, color: 0xc06bff, desc: 'Premium high-yield warhead.' },
-  torpedo: { id: 'torpedo', name: 'Leviathan Torpedo', damage: 8000, speed: 330, turn: 1.2, life: 4.5, cooldown: 9000, splash: 160, pack: 5, price: 150, currency: 'aether', minLevel: 8, color: 0x4ff0ff, desc: 'Slow, devastating. Big targets can\'t escape.' },
+  torpedo: { id: 'torpedo', name: 'Starbreaker Nuke', damage: 8000, speed: 330, turn: 1.2, life: 4.5, cooldown: 9000, splash: 160, pack: 5, price: 150, currency: 'aether', minLevel: 8, color: 0x4ff0ff, desc: 'Slow and devastating. Easy prey for point defense — and fast ships.' },
 };
 export const ROCKET_IDS = Object.keys(ROCKETS);
 /** launch only when the target is within this fraction of the rocket's flight distance */
@@ -200,7 +224,7 @@ export const NPCS: Record<string, NpcDef> = {
   mite: { id: 'mite', name: 'Mite', hull: 500, shield: 200, damage: 25, speed: 280, aggressive: false, aggroRange: 0, xp: 400, credits: 400, aether: 2, size: 26, color: 0x9dff6a },
   skarn: { id: 'skarn', name: 'Skarn', hull: 1400, shield: 1000, damage: 70, speed: 300, aggressive: false, aggroRange: 0, xp: 800, credits: 900, aether: 4, size: 34, color: 0xffa04a },
   reaver: { id: 'reaver', name: 'Reaver', hull: 8000, shield: 4000, damage: 170, speed: 260, aggressive: true, aggroRange: 450, xp: 3200, credits: 3500, aether: 15, size: 48, color: 0xff3d5a, rocket: 'dart', rocketEvery: 9000 },
-  wraith: { id: 'wraith', name: 'Wraith', hull: 12000, shield: 8000, damage: 260, speed: 370, aggressive: true, aggroRange: 550, xp: 6000, credits: 7000, aether: 25, size: 44, color: 0xb36bff },
+  wraith: { id: 'wraith', name: 'Wraith', hull: 12000, shield: 8000, damage: 260, speed: 370, aggressive: true, aggroRange: 550, xp: 6000, credits: 7000, aether: 25, size: 44, color: 0xb36bff, rocket: 'swarm', rocketEvery: 11000 },
   hydra: { id: 'hydra', name: 'Hydra', hull: 60000, shield: 30000, damage: 520, speed: 210, aggressive: true, aggroRange: 600, xp: 25000, credits: 40000, aether: 150, size: 96, color: 0xff2e88, rocket: 'hammer', rocketEvery: 5000 },
 };
 

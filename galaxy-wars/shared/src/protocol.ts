@@ -79,6 +79,7 @@ export const FLAG_ATTACKING = 1;
 export const FLAG_BOOST = 2;
 export const FLAG_SAFE = 4;
 export const FLAG_JUMPING = 8;
+export const FLAG_CLOAK = 16;
 
 export type Fx =
   /** w: weapon classes that fired in this volley */
@@ -89,6 +90,8 @@ export type Fx =
   | { k: 'blast'; x: number; y: number; radius: number; big?: 1; color?: number }
   | { k: 'fizzle'; x: number; y: number }
   | { k: 'module'; id: number; m: string }
+  /** point defense shot down a rocket at x,y */
+  | { k: 'intercept'; a: number; x: number; y: number }
   | { k: 'boom'; id: number; x: number; y: number; big?: boolean }
   | { k: 'pickup'; id: number; x: number; y: number };
 

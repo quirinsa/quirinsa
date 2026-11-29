@@ -106,7 +106,8 @@ function hangar(net: Net) {
         },
         h('img', { src: shipPreview(id, p.faction), alt: '' }),
         h('b', {}, s.name),
-        h('small', {}, `${formatNum(s.hull)} HP · ${s.laserSlots}L/${s.genSlots}G · ${s.speed} spd`),
+        s.role ? h('span', { class: 'role' }, s.role) : null,
+        h('small', {}, `${formatNum(s.hull)} HP · ${s.laserSlots}L/${s.genSlots}G/${s.moduleSlots}M · ${s.speed} spd`),
         active
           ? h('span', { class: 'tag' }, 'ACTIVE')
           : owned
@@ -194,6 +195,7 @@ function itemStats(it: ItemDef) {
     return `${CLASS_LABEL[it.cls ?? 'pulse']} · ${it.value} dmg/s · ${DAMAGE_TYPE_LABEL[it.dmgType ?? 'energy']} (${vs}) · range ${it.optimal}–${it.range}`;
   }
   if (it.kind === 'gen') return it.desc;
+  if (it.passive) return `${it.desc} · passive`;
   return `${it.desc} · cooldown ${Math.round((it.cooldown ?? 0) / 1000)}s`;
 }
 
@@ -218,8 +220,16 @@ function shop(net: Net) {
         ? h('span', { class: 'tag lock' }, `🔒 LEVEL ${opts.minLevel}`)
         : h('button', { class: 'btn buy', onclick: () => net.send({ t: 'buy', item, qty: opts.qty ?? 1 }) }, price(cost, cur)),
     );
+  const equippedGuns = p.loadout.lasers.map((id) => ITEMS[id]).filter(Boolean);
+  const weakest = equippedGuns.length ? equippedGuns.reduce((a, b) => (a.value <= b.value ? a : b)) : null;
+  const compare = (it: ItemDef) => {
+    if (it.kind !== 'laser' || !weakest || weakest.id === it.id) return '';
+    const d = it.value - weakest.value;
+    const r = (it.range ?? 0) - (weakest.range ?? 0);
+    return ` · vs ${weakest.name.split(' ')[0]}: ${d >= 0 ? '+' : ''}${d} dmg, ${r >= 0 ? '+' : ''}${r} range`;
+  };
   const itemRow = (it: ItemDef) =>
-    row(it.name, itemStats(it), it.price, it.currency, it.id, {
+    row(it.name, itemStats(it) + compare(it), it.price, it.currency, it.id, {
       minLevel: it.minLevel,
       badge: it.kind === 'laser' ? CLASS_LABEL[it.cls ?? 'pulse'] : undefined,
       owned: (p.items[it.id] ?? 0) > 0 ? `owned ${p.items[it.id]} · equipped ${equippedCount(it.id)}` : undefined,
@@ -238,10 +248,10 @@ function shop(net: Net) {
     } else if (shopCat === 'rockets') {
       content = [
         h('p', { class: 'hint' }, 'Turn rockets ON with the rocket button: they fire automatically at your target. Rockets fly and can be dodged — fast ships can outrun slow ones.'),
-        ...Object.values(ROCKETS).map((r) =>
+        ...Object.values(ROCKETS).filter((r) => !r.hidden).map((r) =>
           row(
             `${r.name} ×${r.pack}`,
-            `${formatNum(r.damage)} dmg${r.splash ? ` · area ${r.splash}` : ''} · speed ${r.speed} · range ${Math.round(rocketRange(r))} · every ${r.cooldown / 1000}s · ${r.desc}`,
+            `${r.count ? `${r.count}× ` : ''}${formatNum(r.damage)} dmg${r.split ? ` (splits into ${r.split.count}× ${formatNum(ROCKETS[r.split.into].damage)})` : ''}${r.splash ? ` · area ${r.splash}` : ''} · speed ${r.speed} · range ${Math.round(rocketRange(r))} · every ${r.cooldown / 1000}s · ${r.desc}`,
             r.price,
             r.currency,
             r.id,
@@ -258,7 +268,13 @@ function shop(net: Net) {
         }),
       ];
     } else if (shopCat === 'modules') {
-      content = [h('p', { class: 'hint' }, 'Active modules appear as buttons above your weapons. Each has a cooldown.'), ...items.filter((i) => i.kind === 'module').map(itemRow)];
+      content = [
+        h('p', { class: 'hint' }, 'Every module takes a module slot, so you specialise: damage, defense or speed.'),
+        h('h3', {}, 'Active — a button with a cooldown'),
+        ...items.filter((i) => i.kind === 'module' && !i.passive).map(itemRow),
+        h('h3', {}, 'Passive — always on'),
+        ...items.filter((i) => i.kind === 'module' && i.passive).map(itemRow),
+      ];
     } else {
       content = (['x2', 'x3'] as const).map((a) =>
         row(`${AMMO[a].name} ×${AMMO_PACK}`, `${AMMO[a].mult}× gun damage`, AMMO[a].packPrice, AMMO[a].currency, a, { owned: `you have ${formatNum(p.ammo[a] ?? 0)}` }),

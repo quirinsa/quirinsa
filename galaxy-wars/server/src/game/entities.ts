@@ -48,6 +48,10 @@ export interface Player extends ShipBase {
   moduleReadyAt: Record<string, number>;
   repairUntil: number;
   repairPerSec: number;
+  /** phase cloak: invisible to enemies until this time (broken by firing) */
+  cloakUntil: number;
+  /** point defense module id -> ready time */
+  pdReadyAt: Record<string, number>;
   ammo: AmmoId;
   rocketReadyAt: number;
   boostReadyAt: number;

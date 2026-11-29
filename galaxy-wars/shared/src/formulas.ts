@@ -25,7 +25,7 @@ export function shipStats(shipId: string, loadout: Loadout, skills?: Record<stri
     maxHull: Math.round(ship.hull * m.hull),
     maxShield: Math.round(maxShield * m.shield),
     laserDamage: Math.round(laserDamage * m.damage),
-    speed: Math.round(ship.speed * m.speed),
+    speed: Math.round(ship.speed * m.speed * (1 + (loadout.modules ?? []).reduce((acc, id) => acc + (ITEMS[id]?.effect === 'speed' ? ITEMS[id].value : 0), 0))),
     laserCount: guns.length,
     /** guns (with skill damage applied) used for per-weapon range falloff */
     guns: guns.map((g) => ({ ...g, value: g.value * m.damage })),

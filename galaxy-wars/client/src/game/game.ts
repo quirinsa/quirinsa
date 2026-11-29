@@ -7,6 +7,7 @@ import {
   FLAG_BOOST,
   FLAG_JUMPING,
   FLAG_SAFE,
+  FLAG_CLOAK,
   LASER_RANGE,
   NPCS,
   PORTAL_RADIUS,
@@ -99,7 +100,7 @@ class EntView {
       size = (NPCS[def.t]?.size ?? 30) * 2.4;
     } else if (def.k === EntKind.Rocket) {
       tex = Tex.rocket(def.t, ROCKETS[def.t]?.color ?? 0xffb04a);
-      size = def.t === 'torpedo' ? 84 : 62;
+      size = def.t === 'torpedo' ? 84 : def.t === 'swarm' ? 40 : def.t === 'bomblet' ? 32 : 62;
     } else {
       tex = Tex.box(def.t);
       size = 56;
@@ -932,6 +933,21 @@ export class Game {
       }
       case 'rocket':
         break;
+      case 'intercept': {
+        // point defense: a quick tracer from the ship to the rocket, then a small pop
+        const from = this.pos(f.a);
+        if (from) {
+          const ang = Math.atan2(f.y - from.y, f.x - from.x);
+          const d = Math.hypot(f.x - from.x, f.y - from.y);
+          for (let k = 0; k < 4; k++)
+            this.particle(Tex.glow(), from.x, from.y, { vx: Math.cos(ang) * d * 6, vy: Math.sin(ang) * d * 6, size: 12, life: 160, tint: 0xbff4ff });
+        }
+        this.particle(Tex.glow(), f.x, f.y, { size: 110, life: 260, tint: 0xd8f4ff, grow: 0.4 });
+        this.particle(Tex.ring(), f.x, f.y, { size: 30, life: 300, tint: 0x9fdcff, grow: 2.5 });
+        const vol = this.near(f.x, f.y);
+        if (vol > 0) sfx('pd', vol);
+        break;
+      }
       case 'hit': {
         const v = this.pos(f.id);
         if (!v) return;
@@ -1201,7 +1217,12 @@ export class Game {
         v.hitFlash = Math.max(0, v.hitFlash - dt * 7);
         v.flashFx.alpha = v.hitFlash * 0.55;
       }
-      v.root.alpha = (v.flags & FLAG_JUMPING) !== 0 ? 0.5 + Math.sin(performance.now() / 50) * 0.3 : 1;
+      v.root.alpha =
+        (v.flags & FLAG_JUMPING) !== 0
+          ? 0.5 + Math.sin(performance.now() / 50) * 0.3
+          : (v.flags & FLAG_CLOAK) !== 0
+            ? 0.28 + Math.sin(performance.now() / 180) * 0.08
+            : 1;
       if (v.hp !== v.lastHp || v.bars?.width === 0) {
         v.drawBars();
         v.lastHp = v.hp;

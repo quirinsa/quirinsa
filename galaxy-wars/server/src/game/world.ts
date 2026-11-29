@@ -28,6 +28,7 @@ import {
   FLAG_ATTACKING,
   FLAG_BOOST,
   FLAG_JUMPING,
+  FLAG_CLOAK,
   FLAG_SAFE,
   HULL_REPAIR_DELAY_MS,
   HULL_REPAIR_PCT,
@@ -237,6 +238,8 @@ export class World {
       moduleReadyAt: {},
       repairUntil: 0,
       repairPerSec: 0,
+      cloakUntil: 0,
+      pdReadyAt: {},
       destX: 0,
       destY: 0,
       targetId: null,
@@ -617,7 +620,7 @@ export class World {
       if (s.def.owner && (a.profile.level <= NEWBIE_PVP_LEVEL || v.profile.level <= NEWBIE_PVP_LEVEL)) return false;
       if (s.inSafeZone(a.x, a.y) || s.inSafeZone(v.x, v.y)) return false;
     }
-    if (a.kind === EntKind.Npc && v.kind === EntKind.Player && s.inSafeZone(v.x, v.y)) return false;
+    if (a.kind === EntKind.Npc && v.kind === EntKind.Player && (s.inSafeZone(v.x, v.y) || this.cloaked(v))) return false;
     return true;
   }
 
@@ -898,6 +901,7 @@ export class World {
       }
     }
     this.tickPlayerRockets(s, p);
+    this.tickPointDefense(s, p);
 
     // bonus boxes
     for (const e of s.ents.values()) {
@@ -938,6 +942,7 @@ export class World {
             parts.push({ dmg: g.value * f * k, vsShield: g.vsShield ?? 1, vsHull: g.vsHull ?? 1 });
           }
           s.addFx({ k: 'laser', a: p.id, b: t.id, ammo, n: parts.length, w: [...classes] }, p.x, p.y);
+          p.cloakUntil = 0;
           this.damageParts(s, p, t, parts, crit);
         }
       }
@@ -980,7 +985,7 @@ export class World {
         let best: Player | undefined;
         let bestD = def.aggroRange * def.aggroRange;
         for (const p of s.players) {
-          if (p.dead || p.jumpAt || s.inSafeZone(p.x, p.y)) continue;
+          if (p.dead || p.jumpAt || s.inSafeZone(p.x, p.y) || this.cloaked(p)) continue;
           const d = dist2(n.x, n.y, p.x, p.y);
           if (d < bestD) {
             best = p;
@@ -995,7 +1000,7 @@ export class World {
       n.speed = def.speed * 0.45;
     } else if (n.state === 'chase') {
       const t = n.chaseId !== null ? s.ents.get(n.chaseId) : undefined;
-      if (!t || t.kind !== EntKind.Player || t.dead || t.jumpAt || s.inSafeZone(t.x, t.y) || dist2(n.x, n.y, n.homeX, n.homeY) > NPC_LEASH * NPC_LEASH) {
+      if (!t || t.kind !== EntKind.Player || t.dead || t.jumpAt || s.inSafeZone(t.x, t.y) || this.cloaked(t) || dist2(n.x, n.y, n.homeX, n.homeY) > NPC_LEASH * NPC_LEASH) {
         n.state = 'return';
         n.chaseId = null;
       } else {
@@ -1085,25 +1090,52 @@ export class World {
     const mods = skillMods(p.profile.skills);
     p.rocketReadyAt = this.now + r.cooldown * mods.rocketCooldown;
     p.lastDealtAt = this.now;
+    p.cloakUntil = 0;
     this.launchRocket(s, p, t, r, mods.rocketDamage);
     p.sink.send({ t: 'pilot', pilot: p.profile });
   }
 
   launchRocket(s: Sector, owner: Ship, target: Ship, def: (typeof ROCKETS)[string], dmgMult = 1) {
-    const angle = Math.atan2(target.y - owner.y, target.x - owner.x);
-    const r: Rocket = {
-      kind: EntKind.Rocket,
-      id: newId(),
-      def,
-      ownerId: owner.id,
-      targetId: target.id,
-      x: owner.x + Math.cos(angle) * 30,
-      y: owner.y + Math.sin(angle) * 30,
-      angle,
-      life: def.life,
-      damage: def.damage * dmgMult,
-    };
+    const base = Math.atan2(target.y - owner.y, target.x - owner.x);
+    const n = def.count ?? 1;
+    for (let i = 0; i < n; i++) {
+      // swarms fan out and converge on the target
+      const angle = n > 1 ? base + (i - (n - 1) / 2) * 0.32 : base;
+      this.spawnRocket(s, owner.id, target.id, def, owner.x + Math.cos(angle) * 30, owner.y + Math.sin(angle) * 30, angle, def.damage * dmgMult);
+    }
+  }
+
+  private spawnRocket(s: Sector, ownerId: number, targetId: number | null, def: (typeof ROCKETS)[string], x: number, y: number, angle: number, damage: number) {
+    const r: Rocket = { kind: EntKind.Rocket, id: newId(), def, ownerId, targetId, x, y, angle, life: def.life * (0.92 + Math.random() * 0.16), damage };
     s.ents.set(r.id, r);
+    return r;
+  }
+
+  private cloaked(p: Player) {
+    return p.cloakUntil > this.now;
+  }
+
+  /** Passive point defense: shoots down the nearest rocket flying at this player. */
+  private tickPointDefense(s: Sector, p: Player) {
+    for (const id of p.profile.loadout.modules) {
+      const it = ITEMS[id];
+      if (it?.effect !== 'pointDefense' || this.now < (p.pdReadyAt[id] ?? 0)) continue;
+      const range = it.pdRange ?? 300;
+      let best: Rocket | undefined;
+      let bestD = range * range;
+      for (const e of s.ents.values()) {
+        if (e.kind !== EntKind.Rocket || e.targetId !== p.id) continue;
+        const d = dist2(p.x, p.y, e.x, e.y);
+        if (d < bestD) {
+          best = e;
+          bestD = d;
+        }
+      }
+      if (!best) continue;
+      s.ents.delete(best.id);
+      s.addFx({ k: 'intercept', a: p.id, x: Math.round(best.x), y: Math.round(best.y) }, best.x, best.y);
+      p.pdReadyAt[id] = this.now + (it.cooldown ?? 1000);
+    }
   }
 
   /** Homing flight: limited turn rate and fuel, so fast ships can dodge or outrun rockets. */
@@ -1122,10 +1154,28 @@ export class World {
     r.x += Math.cos(r.angle) * r.def.speed * DT;
     r.y += Math.sin(r.angle) * r.def.speed * DT;
     r.life -= DT;
+    const sizeOf = (e: Ship) => (e.kind === EntKind.Npc ? e.def.size : SHIPS[e.profile.ship]?.size ?? 34);
+    if (target && r.def.split && dist2(r.x, r.y, target.x, target.y) < r.def.split.range ** 2) {
+      // cluster: burst into unguided bomblets aimed at the target
+      s.ents.delete(r.id);
+      const sub = ROCKETS[r.def.split.into];
+      const aim = Math.atan2(target.y - r.y, target.x - r.x);
+      for (let i = 0; i < r.def.split.count; i++) this.spawnRocket(s, r.ownerId, null, sub, r.x, r.y, aim + (i - (r.def.split.count - 1) / 2) * 0.22, sub.damage * (r.damage / r.def.damage));
+      s.addFx({ k: 'blast', x: Math.round(r.x), y: Math.round(r.y), radius: 40, color: r.def.color }, r.x, r.y);
+      return;
+    }
     if (target) {
-      const size = target.kind === EntKind.Npc ? target.def.size : SHIPS[target.profile.ship]?.size ?? 34;
-      const hitR = size * 1.1 + 14;
+      const hitR = sizeOf(target) * 1.1 + 14;
       if (dist2(r.x, r.y, target.x, target.y) < hitR * hitR) return this.explodeRocket(s, r, target);
+    } else if (r.def.turn === 0) {
+      // unguided submunitions detonate on any enemy they fly into
+      const owner = s.ents.get(r.ownerId);
+      if (owner && isShip(owner))
+        for (const e of s.ents.values()) {
+          if (!isShip(e) || e.dead || e === owner) continue;
+          const hr = sizeOf(e) * 1.1 + 14;
+          if (dist2(r.x, r.y, e.x, e.y) < hr * hr && this.canDamage(s, owner, e)) return this.explodeRocket(s, r, e);
+        }
     }
     if (r.life <= 0 || r.x < -BORDER_ZONE || r.y < -BORDER_ZONE || r.x > s.def.width + BORDER_ZONE || r.y > s.def.height + BORDER_ZONE) {
       if (r.def.splash) return this.explodeRocket(s, r, undefined);
@@ -1156,11 +1206,24 @@ export class World {
 
   private useModule(s: Sector, p: Player, index: number) {
     if (p.dead || p.jumpAt) return;
-    const id = p.profile.loadout.modules[index];
+    const id = p.profile.loadout.modules.filter((m) => ITEMS[m] && !ITEMS[m].passive)[index];
     const item = id ? ITEMS[id] : undefined;
-    if (!item || item.kind !== 'module') return;
+    if (!item || item.kind !== 'module' || item.passive) return;
     if (this.now < (p.moduleReadyAt[id] ?? 0)) return;
-    if (item.effect === 'shieldBoost') {
+    if (item.effect === 'cloak') {
+      p.cloakUntil = this.now + item.value;
+      p.attacking = false;
+      p.rocketsOn = false;
+      for (const e of s.ents.values()) if (e.kind === EntKind.Npc && e.chaseId === p.id) {
+        e.state = 'return';
+        e.chaseId = null;
+      }
+      for (const e of s.ents.values()) if (e.kind === EntKind.Rocket && e.targetId === p.id) e.targetId = null;
+      for (const o of s.players) if (o.faction !== p.faction && o.targetId === p.id) {
+        o.targetId = null;
+        o.attacking = false;
+      }
+    } else if (item.effect === 'shieldBoost') {
       if (p.maxShield <= 0) return void p.sink.send({ t: 'toast', text: 'Equip a shield generator first', kind: 'error' });
       p.shield = Math.min(p.maxShield, p.shield + p.maxShield * item.value);
     } else if (item.effect === 'repair') {
@@ -1202,6 +1265,7 @@ export class World {
     if (e.kind === EntKind.Player) {
       if (s.inSafeZone(e.x, e.y)) flags |= FLAG_SAFE;
       if (e.jumpAt) flags |= FLAG_JUMPING;
+      if (this.cloaked(e)) flags |= FLAG_CLOAK;
     }
     return [
       e.id,
@@ -1221,6 +1285,7 @@ export class World {
       if (!p.dead) {
         for (const e of s.ents.values()) {
           if (e.kind === EntKind.Player && e.dead) continue;
+          if (e.kind === EntKind.Player && e !== p && e.faction !== p.faction && this.cloaked(e)) continue;
           if (dist2(p.x, p.y, e.x, e.y) <= r2) visible.push(e);
         }
       }
@@ -1258,7 +1323,9 @@ export class World {
           rad: this.inRadiation(s, p),
           radShield: Math.max(0, (p.profile.radShieldUntil ?? 0) - this.now),
           rocketType: p.rocketType,
-          modules: p.profile.loadout.modules.map((id) => ({ id, cd: Math.max(0, (p.moduleReadyAt[id] ?? 0) - this.now), max: ITEMS[id]?.cooldown ?? 1 })),
+          modules: p.profile.loadout.modules
+            .filter((id) => ITEMS[id] && !ITEMS[id].passive)
+            .map((id) => ({ id, cd: Math.max(0, (p.moduleReadyAt[id] ?? 0) - this.now), max: ITEMS[id]?.cooldown ?? 1 })),
           boostCd: Math.max(0, p.boostReadyAt - this.now),
           target: p.targetId,
           attacking: p.attacking,

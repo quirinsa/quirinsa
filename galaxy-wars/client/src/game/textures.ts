@@ -178,6 +178,104 @@ const SHIP_DRAW: Record<string, (ctx: CanvasRenderingContext2D, c: number) => vo
   },
 };
 
+// ---- v0.2.5 part 2 ships (original designs)
+Object.assign(SHIP_DRAW, {
+  /** Wasp: slim interceptor needle with forward-swept winglets and twin tail fins */
+  wasp(ctx: CanvasRenderingContext2D, c: number) {
+    engine(ctx, -0.78, 0.12, 0.26, c);
+    engine(ctx, -0.78, -0.12, 0.26, c);
+    poly(ctx, [[1, 0], [0.4, 0.08], [0.1, 0.5], [-0.05, 0.52], [0.0, 0.14], [-0.5, 0.16], [-0.75, 0.42], [-0.82, 0.38], [-0.72, 0.1]]);
+    ctx.fillStyle = metal(ctx, 0x5a6578);
+    ctx.fill();
+    hullStroke(ctx, c);
+    ctx.fillStyle = hex(c);
+    poly(ctx, [[0.1, 0.5], [-0.05, 0.52], [0.0, 0.4], [0.08, 0.38]], false);
+    ctx.fill();
+    poly(ctx, [[0.1, -0.5], [-0.05, -0.52], [0.0, -0.4], [0.08, -0.38]], false);
+    ctx.fill();
+    ctx.strokeStyle = rgba(c, 0.9);
+    ctx.lineWidth = 0.03;
+    ctx.beginPath();
+    ctx.moveTo(0.85, 0);
+    ctx.lineTo(-0.6, 0);
+    ctx.stroke();
+    cockpit(ctx, 0.42, 0, 0.18, 0.06);
+  },
+  /** Bastion: wide armored wedge with heavy plates and twin shield-emitter domes */
+  bastion(ctx: CanvasRenderingContext2D, c: number) {
+    engine(ctx, -0.82, 0.3, 0.3, c);
+    engine(ctx, -0.82, -0.3, 0.3, c);
+    poly(ctx, [[0.85, 0], [0.7, 0.3], [0.2, 0.62], [-0.55, 0.7], [-0.8, 0.5], [-0.85, 0.15]]);
+    ctx.fillStyle = metal(ctx, 0x4e5a6e);
+    ctx.fill();
+    hullStroke(ctx, c);
+    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+    ctx.lineWidth = 0.025;
+    for (const x of [0.45, 0.1, -0.25, -0.55]) {
+      ctx.beginPath();
+      ctx.moveTo(x, -0.6);
+      ctx.lineTo(x, 0.6);
+      ctx.stroke();
+    }
+    for (const sy of [1, -1]) {
+      const g = ctx.createRadialGradient(-0.2, 0.42 * sy, 0, -0.2, 0.42 * sy, 0.16);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.4, hex(c));
+      g.addColorStop(1, rgba(c, 0.2));
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(-0.2, 0.42 * sy, 0.14, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = hex(c);
+    ctx.fillRect(-0.7, -0.05, 1.3, 0.1);
+    cockpit(ctx, 0.55, 0, 0.14, 0.1);
+  },
+  /** Raptor: long-nosed gunship, wings lined with gun barrels */
+  raptor(ctx: CanvasRenderingContext2D, c: number) {
+    engine(ctx, -0.8, 0, 0.34, c);
+    poly(ctx, [[1, 0], [0.5, 0.1], [0.25, 0.3], [-0.1, 0.88], [-0.35, 0.88], [-0.3, 0.3], [-0.7, 0.24], [-0.75, 0.08]]);
+    ctx.fillStyle = metal(ctx, 0x5c6274);
+    ctx.fill();
+    hullStroke(ctx, c);
+    ctx.fillStyle = '#c9d2e0';
+    for (const sy of [1, -1])
+      for (let i = 0; i < 3; i++) {
+        const y = (0.42 + i * 0.16) * sy;
+        ctx.fillRect(0.0 - i * 0.08, y - 0.025, 0.42, 0.05);
+      }
+    ctx.fillStyle = hex(c);
+    poly(ctx, [[-0.1, 0.88], [-0.35, 0.88], [-0.32, 0.74], [-0.12, 0.74]], false);
+    ctx.fill();
+    poly(ctx, [[-0.1, -0.88], [-0.35, -0.88], [-0.32, -0.74], [-0.12, -0.74]], false);
+    ctx.fill();
+    cockpit(ctx, 0.48, 0, 0.2, 0.07);
+  },
+  /** Spectre: curved stealth flying wing, dark hull with glowing faction edges */
+  spectre(ctx: CanvasRenderingContext2D, c: number) {
+    engine(ctx, -0.5, 0.2, 0.22, c);
+    engine(ctx, -0.5, -0.2, 0.22, c);
+    ctx.beginPath();
+    ctx.moveTo(0.95, 0);
+    ctx.quadraticCurveTo(0.3, 0.25, -0.2, 0.9);
+    ctx.quadraticCurveTo(-0.35, 0.55, -0.6, 0.6);
+    ctx.quadraticCurveTo(-0.45, 0.25, -0.55, 0);
+    ctx.quadraticCurveTo(-0.45, -0.25, -0.6, -0.6);
+    ctx.quadraticCurveTo(-0.35, -0.55, -0.2, -0.9);
+    ctx.quadraticCurveTo(0.3, -0.25, 0.95, 0);
+    ctx.closePath();
+    ctx.fillStyle = metal(ctx, 0x2c3242);
+    ctx.fill();
+    ctx.shadowColor = hex(c);
+    ctx.shadowBlur = 14;
+    ctx.strokeStyle = hex(c);
+    ctx.lineWidth = 0.035;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    cockpit(ctx, 0.35, 0, 0.16, 0.06);
+  },
+});
+
 const NPC_DRAW: Record<string, (ctx: CanvasRenderingContext2D, c: number) => void> = {
   mite(ctx, c) {
     ctx.shadowColor = hex(c);
